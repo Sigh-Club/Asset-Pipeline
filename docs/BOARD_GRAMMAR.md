@@ -70,6 +70,15 @@ The parcels in those XCOM 2 templates are named by size and role — `ARC_16/24/
 from them into the lattice. That is the composition model to copy: a catalogue of sized, role-tagged
 pieces with mandatory and optional slots, not a scatter.
 
+> **Faction dressing layer (2026-11-24).** A board is *biome + the holding faction's dressing*, and that is
+> now a required layer, not a flourish: Wreckstorm ground is built from other factions' wreckage (salvage
+> law), Bloom ground is a planted mycelial mat with seeded tiles (spore law), Cinderborn ground reads its
+> braziers as meters (fire economy), Revenant ground carries countdown glyphs (schedule law), Concord
+> ground is manufactured and maintained (chassis law), Directorate ground is signed and inspected
+> (standards law). The cover ladder 0.64 / 0.96 / 1.6 m is unchanged — only the objects that provide it
+> change per faction. Authorities: `Imperium-of-Ash/docs/game-design/ASSET_CANON.md` §3.6,
+> `WORLDS_AND_BIOMES_KIT.md` §3 (presence matrix), and `TODO.md` §1c in the game repo.
+
 ## What a board is here
 
 1. **Plot**: an 80 × 80 m lattice at 1.5 m cells, with authored slots (periphery, route, plot, landmark).
