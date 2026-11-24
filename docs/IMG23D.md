@@ -337,3 +337,48 @@ Two consequences for this stage:
   a CUDA sysmem-spill shim by default. Budgets, profiles and the one-job-at-a-time
   rule are in [`3D_ASSETS.md`](3D_ASSETS.md) §4; check headroom with
   `python3 tools/gpu_policy.py status` before a batch.
+
+## Spec sheet → master mesh — the chain, PROVEN 2026-11-24
+
+A generated unit sheet (the `HQ IOA` sheets) is **not** a multiview capture: it is three or four figures plus
+label text, leader lines, dimension datums, colour chips, detail crops and sometimes a small scale-reference
+silhouette. Fed to the shape stage whole, the model fuses all of it. Two tools and one command now do it:
+
+```bash
+tools/sheet_to_mesh.sh "/path/to/<faction>__<unit>__01.png" <unit-id>      # views -> shape -> master
+# underlying steps, if you need them separately:
+tools/img23d/split_sheet.py sheet.png --out DIR --order front,right,back,hero
+tools/img23d/img23d.py --front DIR/front.png --left DIR/left.png \
+    --right DIR/right.png --back DIR/back.png --seed 7 --resolution 384
+```
+
+Measured on `iron_directorate__line_infantry__01.png` (1344x756): four figures detected at 59 % of image
+height, panels 264x471 / 258x470 / 259x470, shape in **158.6 s**, **163 492 verts, watertight**, bounds
+1.006 x 1.037 x 1.992 — and the preview render reads as the unit (visor slit, block pauldrons, cuirass,
+ammunition pack, rifle across the body). The master is a *shape*, not an asset: no UVs, no texture, ~100x
+the prop triangle budget.
+
+**Traps, each of which silently corrupts a mesh:**
+
+1. **The three-quarter "hero" view is not an orthographic view.** Fusing it drags the shape toward the
+   perspective pose. `split_sheet.py` keeps it as `hero.png` for review and never passes it to the shape
+   stage.
+2. **A family sheet is not a unit sheet.** The Concord chassis sheet is three *different* units on one
+   canvas; all three are tall figures, so a naive split would treat them as front/right/back and fuse three
+   objects into one. The tool warns when the first three figures differ in height by >15 % or width by
+   >25 %; a family sheet must be cropped by hand.
+3. **View order is assumed** front / right side / back / three-quarter. A sheet in another order needs
+   `--order`, or the left/right views end up swapped and the shape twists.
+4. **Left is a mirror of right.** 2mv wants both sides; the sheet has one. Mirroring is correct only for a
+   near-symmetric unit — a unit with a one-sided loadout (a shield, a servo arm) will be wrong on one side,
+   and that is a recorded limitation, not a bug to chase.
+5. **Figures must be separated by white gutters.** Overlapping figures merge into one component and the
+   split fails loudly (fewer than three figures) rather than silently.
+6. The extractor leaves a 1–2 px white fringe from the dilation. Harmless: the shape stage composites on
+   white.
+7. **Do not re-run the shape stage to fix materials.** The master has no texture; colour comes later from
+   the PBR stage (or the library). Re-rolling the shape costs 2.5 minutes and changes the silhouette.
+
+**What comes next is not automatic:** the master needs `tools/blender/uv_prepare.py`, then the assembly and
+bake route (`aaa_assemble.py` / `aaa_rebuild.py`), then `tools/glb_contract.py`. Until then the contract
+fails on UVs, texture, triangle budget and origin — by design.
