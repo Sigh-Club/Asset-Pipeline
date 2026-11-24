@@ -19,10 +19,11 @@ Why this shape (each point measured on this machine):
 Usage:
   gemini_ask.py --check                       # browser up and logged in?
   gemini_ask.py --prompt "..." --image a.png  # attach and ask
+  gemini_ask.py --prompt "..." --save-images /tmp/gen   # generate and save the reply's images
   gemini_ask.py --prompt "..." --screenshot /tmp/x.png --dump-html /tmp/x.html
 
-Output: JSON {ok, text, elapsed_s, logged_in, attached, images}. Exit 0 when an
-answer was captured (and, if images were given, they were attached).
+Output: JSON {ok, text, elapsed_s, logged_in, attached, images, saved}. Exit 0 when an
+answer was captured (text or saved images; and, if images were given, they were attached).
 """
 from __future__ import annotations
 
@@ -177,6 +178,70 @@ def attach(page, images: list[pathlib.Path], state: dict) -> bool:
     return False
 
 
+def collect_images(page) -> list:
+    """Images the model produced in its last reply, as {mime, b64, w, h}.
+
+    Two traps, both measured on 2026-11-24:
+
+    * Gemini serves generated images as `blob:` URLs and **revokes them once decoded**, so
+      `fetch(src)` inside the page throws for a perfectly visible image. The decoded pixels are still in
+      the element, so the reliable route is a canvas: drawImage -> toDataURL. Same-origin blob, so the
+      canvas is not tainted.
+    * The reply images carry `alt=", AI generated"`; the surrounding avatars and sparkle icons do not.
+      Selecting on that attribute is more stable than a size filter (a lazy image reports naturalWidth 0).
+    """
+    return page.evaluate("""async () => {
+        const rs = [...document.querySelectorAll('model-response')];
+        if (!rs.length) return [];
+        const root = rs[rs.length - 1];
+        let imgs = [...root.querySelectorAll('img[alt*="AI generated" i]')];
+        if (!imgs.length) {
+            imgs = [...root.querySelectorAll('img')]
+                .filter(im => (im.naturalWidth || 0) >= 256);
+        }
+        const out = [];
+        for (const im of imgs) {
+            let dataUrl = '';
+            try {
+                const w = im.naturalWidth || im.width, h = im.naturalHeight || im.height;
+                const c = document.createElement('canvas');
+                c.width = w; c.height = h;
+                c.getContext('2d').drawImage(im, 0, 0, w, h);
+                dataUrl = c.toDataURL('image/png');
+            } catch (e) { dataUrl = ''; }
+            if (!dataUrl) {                       // last resort: the blob may still be alive
+                try {
+                    const src = im.currentSrc || im.src || '';
+                    const b = await (await fetch(src)).blob();
+                    dataUrl = await new Promise(res => {
+                        const fr = new FileReader();
+                        fr.onload = () => res(fr.result);
+                        fr.readAsDataURL(b);
+                    });
+                } catch (e) { continue; }
+            }
+            if (!dataUrl) continue;
+            out.push({mime: (dataUrl.match(/^data:([^;]+)/) || [])[1] || 'image/png',
+                      b64: dataUrl.split(',')[1],
+                      w: im.naturalWidth, h: im.naturalHeight});
+        }
+        return out;
+    }""")
+
+
+def save_images(found: list, outdir: pathlib.Path) -> list:
+    import base64
+    outdir.mkdir(parents=True, exist_ok=True)
+    ext = {'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp'}
+    saved = []
+    for i, item in enumerate(found, 1):
+        path = outdir / f"gen_{i:02d}.{ext.get(item.get('mime'), 'png')}"
+        path.write_bytes(base64.b64decode(item['b64']))
+        saved.append({'file': str(path), 'w': item.get('w'), 'h': item.get('h'),
+                      'bytes': path.stat().st_size})
+    return saved
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument('--prompt')
@@ -190,6 +255,7 @@ def main() -> int:
     ap.add_argument('--type-delay', type=int, default=8)
     ap.add_argument('--screenshot')
     ap.add_argument('--dump-html')
+    ap.add_argument('--save-images', help='directory to write images from the reply into')
     a = ap.parse_args()
 
     out: dict = {'ok': False, 'text': '', 'images': a.image, 'elapsed_s': 0.0}
@@ -238,26 +304,42 @@ def main() -> int:
                 page.keyboard.press('Control+Enter')
 
             deadline = time.time() + a.max_wait
-            last, stable, best = '', None, ''
+            want_img = bool(a.save_images)   # generating an image: the placeholder text is not the answer
+            last, stable, best, has_img = '', None, '', False
             while time.time() < deadline:
                 try:
                     cur = page.evaluate("""() => {
                         const n=[...document.querySelectorAll('model-response message-content, model-response')];
-                        return n.length ? (n[n.length-1].innerText||'').trim() : ''; }""")
+                        if (!n.length) return '';
+                        const t = (n[n.length-1].innerText||'').trim();
+                        return /^Creating your image/i.test(t) ? '' : t; }""")
                 except Exception:
                     cur = ''
-                if cur and cur != last:
-                    last, stable = cur, time.time()
+                try:
+                    has_img = page.evaluate("""() => {
+                        const n=[...document.querySelectorAll('model-response')];
+                        if (!n.length) return false;
+                        const sel = 'img[alt*="AI generated" i]';
+                        return [...n[n.length-1].querySelectorAll(sel)].length > 0
+                            || [...n[n.length-1].querySelectorAll('img')]
+                                 .some(im => (im.naturalWidth||0) >= 256); }""")
+                except Exception:
+                    has_img = False
+                if (cur or has_img) and (cur != last or has_img != state.get('seen_img')):
+                    last, stable, state['seen_img'] = cur, time.time(), has_img
                 if len(cur) > len(best):
                     best = cur
                 try:
                     busy = page.locator(STOP).count() > 0
                 except Exception:
                     busy = False
-                if best and not busy and stable and time.time() - stable >= a.stable_s:
+                if (best or has_img) and not busy and stable and time.time() - stable >= a.stable_s \
+                        and (has_img or not want_img):
                     break
                 time.sleep(1.0)
             state['text'] = (best or last).strip()
+            if a.save_images:
+                state['saved'] = save_images(collect_images(page), pathlib.Path(a.save_images))
             if a.dump_html:
                 pathlib.Path(a.dump_html).write_text(page.content())
             if a.screenshot:
@@ -268,14 +350,15 @@ def main() -> int:
             out.update({'text': state.get('text', ''),
                         'elapsed_s': round(time.time() - t0, 1),
                         'logged_in': state.get('logged_in'),
-                        'attached': state.get('attached', False)})
+                        'attached': state.get('attached', False),
+                        'saved': state.get('saved', [])})
             if state.get('error'):
                 out['error'] = state['error']
             elif a.image and not state.get('attached'):
                 out['error'] = f"image not attached: {state.get('upload_error', 'unknown')}"
-            elif not out['text']:
-                out['error'] = 'no response text captured'
-            out['ok'] = bool(out['text']) and 'error' not in out
+            elif not out['text'] and not out['saved']:
+                out['error'] = 'no response text and no image captured'
+            out['ok'] = bool(out['text'] or out['saved']) and 'error' not in out
             page.close()
 
     print(json.dumps(out))
