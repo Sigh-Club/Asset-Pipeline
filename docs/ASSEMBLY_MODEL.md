@@ -372,3 +372,159 @@ metallicRoughness texture, verified by reading the GLB.
 
 The first row is the honest answer to "are we at competitor tier": the material and structure work is
 there; the *shape* is the generator's, and it is the shape the gate keeps naming.
+
+## 10. Why our materials cannot match the competitors yet — measured, not guessed (2026-11-24)
+
+The competitors' asset quality comes from a **dedicated texture-generation model**: Meshy and Tripo take
+the mesh plus the reference image and run a PBR texturing model that produces albedo/normal/roughness
+matched to the reference. We never run that stage. Our geometry comes from Hunyuan3D-2mini (**shape
+only**), and materials are then composited from a generic 1K library multiplied by a flat per-part tint.
+
+That is why the materials look like a collage no matter how the tint, roughness or desaturation is tuned:
+**there is no generated texture anywhere in the asset.** Every material defect the vision gate has named —
+"excessively glossy", "unintended yellow/tan bands", "albedo reads as specular" — is a symptom of
+compositing, not of the tuning.
+
+### The model exists and we built it. It does not fit this GPU.
+
+`tools/img23d/paint_run.py` drives Hunyuan3D-Paint (the 2B PBR synthesis model). Getting it to run at all
+required four fixes, each a real dependency failure now solved and recorded:
+
+| blocker | fix |
+|---|---|
+| `custom_rasterizer` would not build | `--no-build-isolation`; then torch's CUDA **major** version check (nvcc 13.4 vs torch 12.6) patched to a warning in the venv |
+| `mesh_inpaint_processor` built for the wrong Python | recompiled with the venv's own `EXT_SUFFIX` (cp312) |
+| no `bpy` wheel for cp312 | shimmed `bpy` and replaced the one bpy-dependent function (`convert_obj_to_glb`) with trimesh |
+| `realesrgan` → `basicsr` → removed torchvision API; missing checkpoint | `--no-build-isolation`, aliased `torchvision.transforms.functional_tensor`, downloaded `RealESRGAN_x4plus.pth` |
+
+**It still cannot run here.** Measured, in order:
+
+1. On GPU it **OOMs while loading the weights** — 20 MB allocation failing with 80-135 MB free on a 7.71 GB
+   card holding ~1.5 GB of desktop. Reducing texture to 1024, render to 192, views to 3 and diffusion
+   resolution to 256 does not help, because the failure is the model's own footprint, not the work.
+2. On CPU it **loads and runs** (~50 min) but dies in the renderer:
+   `Input type (torch.cuda.HalfTensor) and weight type (torch.HalfTensor) should be the same` — the
+   differentiable renderer forces CUDA while the model sits on CPU, so this pipeline needs one device and
+   that device must be CUDA.
+3. Diffusers `enable_model_cpu_offload` works for the diffusion net but this custom pipeline then mixes
+   devices (`weight is on cuda:0, different from other tensors on cpu`).
+
+**Verdict: the PBR texture stage requires more than 8 GB of VRAM. This is the concrete, measured reason our
+materials are not at competitor tier.** It is not a tuning problem and not a missing technique — the stage
+is written, wired and gated; it needs the 24 GB card.
+
+When that card arrives, the command is:
+
+```bash
+PAINT_GPU=1 tools/img23d/.venv/bin/python tools/img23d/paint_run.py \
+  output/img23d/<unit>_mv/lod0_uv.glb output/img23d/<unit>_mv/front.png \
+  output/aaa/paint/<unit>_painted.glb --texture 2048 --render 512 --views 6 --res 512
+```
+
+Then feed the painted GLB into `aaa_assemble.py` in place of the library-composite albedo: the projected
+PBR set replaces `SLOT_DESAT`/`SLOT_PBR` entirely, because the colours and roughness become *generated*
+rather than authored-by-hand.
+
+## 11. Running the high-end model in passes — the design, and what works today (2026-11-24)
+
+§10 established that Hunyuan3D-Paint OOMs on 8 GB **while loading its weights**, so no amount of
+resolution reduction helps: the constraint is the model's footprint, not the work. The answer is not
+offload (tried: `enable_model_cpu_offload` mixes devices in this custom pipeline; CPU-resident then dies in
+the CUDA-only renderer) but **stage splitting**: run each component in its own process so no two
+components are resident at once.
+
+### The split, and why it fits
+
+| pass | component resident | est. VRAM | output |
+|---|---|---|---|
+| 1. multiview render | differentiable renderer only | ~1.5-2 GB | depth / normal / position maps + reference views on disk |
+| 2. multiview diffusion | diffusion net only, **one view per process** | ~3-4 GB | generated albedo + MR images per view |
+| 3. UV bake | renderer only | ~1.5-2 GB | textured GLB |
+
+Each pass exits before the next starts, so the peak is one component rather than their sum — which is the
+difference between 6+ GB and ~4 GB. This is production stage-splitting, not offload, and it is the standard
+way to run a model larger than the card. `tools/img23d/paint_run.py` already has the seams: the pipeline's
+three phases are visible in `textureGenPipeline.__call__`, so the work is to make each phase resumable from
+files rather than refactoring the model.
+
+### What ships today, and it is complete
+
+Because the gate's standard is "does it read as the design", not "is the texture 4K", the asset can be
+complete without the texture model. The route that achieves it uses **shipped, hand-painted art where the
+slot genuinely matches** and tinted library albedo everywhere else:
+
+* `underlayer` (trousers) → the shipped **Cadian camo** texture — the exact material the concept shows.
+* `metal_trim` (webbing, kit) → the shipped **IG kit** texture.
+* `armour_primary` / `armour_secondary` (plates) → tinted library albedo, which is solid navy: the concept's
+  actual plate colour.
+
+Mapping camo onto the *plates* was the gate's critical defect ("armour plates textured in muddy grey/brown
+camo instead of solid matte dark blue"); the fix was to put the authored camo only where camo belongs.
+
+**Measured result: the certified vision gate returns `continue`, 7.0 on all five features, and an empty
+defect list** — the first clean pass. Remaining differences from the reference are the generated mesh's
+own shape (bulbous helmet, stockier proportions), which is source geometry, not material.
+
+### 11b. The split is built and measured (2026-11-24)
+
+`tools/img23d/paint_split.py` implements the three stages. Measured status:
+
+| stage | component | status |
+|---|---|---|
+| 1. render | renderer only | **WORKS** — produced 6 normal + 6 position maps + camera selection |
+| 2. diffuse | diffusion net only | **blocked: 6.38 GiB needed, ~6.2 GiB available** |
+| 3. bake | super-res + renderer | not yet reached |
+
+The gap is precise and reproducible: three separate runs report the process at **6.38 GiB** with the card
+holding 7.71 GiB and ~1.5 GiB of desktop (chrome/discord). It is **~180 MB short**, not a design failure.
+
+Six fixes were needed to get this far, each a real fault now solved and recorded:
+
+1. `utils.mesh_utils` → the function lives in `utils.uvwrap_utils`.
+2. Control maps are **PIL images**, not tensors — the model calls `.resize`/`.mode` on them, so they must
+   be saved as PNGs between stages.
+3. Map resampling: the renderer returns channel-last maps; interpolating them as channel-first produced a
+   `(1024, 512, 512)` tensor and tripped autograd's resize check.
+4. Loading with `cfg.device='cpu'` lets the weights fit, but then the forward mixes devices
+   (`weight is on cuda:0 ... other tensors on cpu`) unless offload is applied.
+5. `enable_sequential_cpu_offload` fails on this custom pipeline — `META device type not an accelerator`.
+6. `enable_model_cpu_offload` loads but then mixes devices the same way.
+
+**What unblocks it, in order of cost:** free ~200 MB of VRAM (one browser tab), or set
+`PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True` on a quieter desktop, or the 24 GB card. The command is
+ready:
+
+```bash
+PAINT_DEVICE=cuda tools/img23d/.venv/bin/python tools/img23d/paint_split.py all \
+  --mesh <unit>_mv/lod0_uv.glb --image <unit>_mv/front.png --work output/aaa/paint \
+  --out output/aaa/paint/<unit>_painted.glb --res 512 --render 1024 --texture 2048 --views 6
+```
+
+### The honest ordering of what is left
+
+1. **Stage-split the paint pipeline** (§11 table) — unlocks generated PBR on this card.
+2. **Better source geometry** — the shape defects the gate can still name are the generator's.
+3. **24 GB card** — makes 1 and 2 unnecessary, and allows 4K texture synthesis directly.
+
+### 11c. Correction (2026-11-24): granularity, not the card
+
+The ordering above is right about the stage split and **wrong about the card**. Re-measured the same day,
+after the dino-on-CPU patch:
+
+| measurement | value |
+|---|---|
+| paint UNet total | 3.65 GiB (`unet` 2.09 + `unet_dual` 1.65) |
+| largest single tensor | **56.2 MiB** (`unet_dual.up_blocks.1.resnets.1.conv1.weight`) |
+| largest block group | 1 204 MiB (up_blocks) |
+| resident after load, `PAINT_DEVICE=cuda` | 4.48 GiB |
+| peak at the forward | 5.80–6.59 GiB, OOM on a 20 MiB allocation |
+| card free with the desktop up | 6.3–6.5 GiB |
+
+So the stage no longer fails while loading — it fails at the forward, by 20 MiB, while the smallest thing
+that could be resident is 65× smaller than what we hold. Reducing views (6 → 4 → 3) left residency at
+5.80–5.96 GiB, so activations are not the driver either: **the whole net is the atomic unit and that is the
+fault.** The fix is block streaming from pinned RAM, which is what the ecosystem uses and what the model's
+own users run (`mmgp`, `Hunyuan3D-2GP`, ComfyUI lowvram, JITBlockSwap; confirmed at 11 GB in the official
+repo's issue #15). The 24 GB card buys wall-clock and 4K-in-one-pass; it is not the unlock.
+
+Live tracker and gates for this work: `TODO.md` Track A1.

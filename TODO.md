@@ -1,12 +1,51 @@
 # Asset-pipeline — live work tracker
 
-**Updated 2026-11-24 (plot generator).** This is the actionable list, and it is the honest one: it states
-what works, what is partial, and what is broken, with the measurement that decides each. Read it
-before touching the DoW2 import.
+**Updated 2026-11-24 (generation programme restated).** This is the actionable list, and it is the honest
+one: what works, what is partial, what is broken, and the measurement that decides each.
+
+## The goal, and the line we are drawing
+
+**Ship assets we generated ourselves.** Every shipped unit, prop and clip produced in this repo from our
+own concept art — geometry, UVs, materials, rig, clips — and IP-clean. The quality target is the published
+AAA-PC band in `docs/STYLE_BANDS.md`, not "it reads as the design".
+
+**Choice (not Rejected): the reference corpus is a yardstick, not the product.** DoW2 and XCOM2 files stay
+imported — as the quality benchmark, the calibration corpus for training, and the playable fallback — but
+a unit that ships with borrowed geometry or borrowed clips is a **benchmark, not a delivery**. Because: the
+IP question is the one thing a 24 GB card cannot fix, and we already own the measured yardstick (85–95 %
+per unit, §2). Revisit when every roster role has an in-house unit scoring at or above the imported unit
+it replaces; the corpus can then be pruned to calibration-only.
+
+**Hardware envelope until ~Q1 2027: 8 GB VRAM, 31 GB RAM.** Every stage in Track A must have an 8 GB path.
+Time is the currency we have; money is not. The 24 GB card is a **speed purchase, not an unlock** — the
+evidence for that claim is A0.1, and it is the single most important correction in this document.
 
 ## Live status — 2026-11-24
 
-**Done this cycle: plot layer.** `tools/dow2/generate_plot.py` generates a board in the reference's
+**Generation, measured today.**
+
+| stage | state | measurement |
+|---|---|---|
+| shape (2mv / 2mini) | **works on this card** | 4.5 GiB peak, 96–131 s, seed 7, octree 384; helmet 690 550 verts / 1.38 M faces, rifle watertight 124 871 verts |
+| spec sheet → multiview input | **works** | `tools/img23d/panel.py`, documented in `docs/IMG23D.md` |
+| texture: render pass | **works** | 11 s, 6 normal + 6 position maps |
+| texture: diffusion pass | **OOM, 20 MiB short** | weights 4.48 GiB resident; forward peak 5.80–6.59 GiB; card has 6.3–6.5 GiB free with the desktop up. View slicing at 3 and 4 views did **not** help — residency dominates, not activations |
+| texture: bake pass | not reached | — |
+| UV / decimate / rig / LOD / bake / assembly | **no VRAM wall** | CPU-capable; bake measured 5.4 s / 9.3 s |
+| AAA-PC assembly | **works** | §0: 120 000 tris, 1 366 px/m, per-part bakes, sockets, `aaa_pc` PASS |
+| vision gate | **certified** | 7.0 across five features, defect list empty |
+| albedo | **the art gap** | library composite × tint; not an authored set |
+| clips | **borrowed** | 9 clips transferred from the reference corpus |
+
+**The cause is granularity, not the card.** Measured from our own checkpoint: the paint UNet is 3.65 GiB
+(`unet` 2.09 + `unet_dual` 1.65), its **largest single tensor is 56.2 MiB**, its largest block group
+1 204 MiB. We make the *whole net* the atomic unit, so we fail by 20 MiB while the smallest thing that
+could be resident is 65× smaller. The ecosystem answer is block streaming from pinned RAM — `mmgp`
+(stated floor 6 GB VRAM / 24 GB RAM), `Hunyuan3D-2GP` ("less than 6 GB"), ComfyUI `--lowvram`, and
+JITBlockSwap (~0 cost when compute-bound; per-op casting is ~20× slower). Confirmed on this exact model
+in the official repo's issue #15, running at 11 GB. **A1 is that work and it is the top of the list.**
+
+**Track B, done this cycle: plot layer.** `tools/dow2/generate_plot.py` generates a board in the reference's
 layout grammar — road modules, parcel lots with alleys, continuous frontages, kerb cover at the plot
 type's measured density, a paved lane from the shipped decal kit — and refuses to write a board that
 breaks its invariants. Seven plot types are in the catalogue (`plot_citycenter_1` … `plot_rooftops_1`),
@@ -16,7 +55,157 @@ Measured: cover within 2% of each type's target, 0 sealed pockets on every board
 cells at a 0.53 long-sightline share, 22 authored boards gated to "no unreachable ground". Decision
 record: `docs/BOARD_3D_GRID.md` §4b.
 
-**Next, in order** (each with its gate):
+---
+
+# Track A — in-house generation (the product)
+
+The order below is the order. Each item states its gate and its falsifier, and no item is "done" on a
+successful run alone. Track B (§2 onward) continues in parallel; it is not a prerequisite for any A item.
+
+## A0. The granularity law — governs every task in this track
+
+> **No stage may hold a whole model, a whole grid or a whole atlas.** Every stage makes the *smallest
+> streamable unit* its atomic unit, reports peak VRAM and wall time in its own log, and writes a manifest
+> per run (input hash, settings, peak, output hash). A stage that cannot state its peak is not finished.
+
+This is not a style preference. Every OOM this repo has recorded is the same fault: whole weights, whole
+XYZ cube, whole atlas. The mechanisms, in order of preference:
+
+| mechanism | lossless? | cost | where it is used |
+|---|---|---|---|
+| **stage split** (separate processes, files between) | yes | one process spawn per stage | `tools/img23d/paint_split.py` render/diffuse/bake — built |
+| **block streaming** (pinned RAM → GPU per block, async) | yes — same fp16 tensors, only locality changes | PCIe round trips; ~free when compute-bound, tens of minutes when not | mmgp, ComfyUI lowvram, JITBlockSwap; **not built here** |
+| **tiling** (texture / bake / grid / super-res) | yes if seams are masked and verified | linear in tiles | `tiles.py`, per-part bakes; needs a seam gate |
+| quantisation (INT8/FP8/GGUF) | **no** — numerical drift | cheap | last resort; conv-UNets quantise badly (city96, primary) |
+
+### A0.1 The claim this document rests on, and its evidence
+
+| claim | evidence |
+|---|---|
+| the vendor's 21 GB texture figure is a *one-shot* figure, not a capability | Hunyuan3D-2.1 README states 10 GB shape / 21 GB texture / 29 GB both; we already run shape in 4.5 GiB and texture weights in 4.48 GiB |
+| a model can run with less VRAM than its weights | accelerate, *big model inference*: "run any size model … as long as the largest layer fits on your GPU"; our largest layer is 56.2 MiB |
+| the community has already done it for this model | Hunyuan3D-2GP ("less than 6 GB VRAM"), mmgp (min 6 GB VRAM / 24 GB RAM), official issue #15 confirmed working at 11 GB |
+| granularity, not the technique, decides the speed | JITBlockSwap: 12.3 s/it block-swap vs ~4.5 min/it for per-op casting, same job |
+| streaming costs nothing when compute-bound | JITBlockSwap, measured: 28–29 s/it either way on a 14B model that does not fit |
+
+**Falsifier for the whole track:** if a streamed run produces a measurably different image from a
+whole-resident run of the same seed (bit-comparable albedo after a fixed seed, or a VLM A/B preferring the
+resident one), then streaming is not lossless *in this pipeline* and the card becomes an unlock after all.
+Run that A/B in A1.5 and record it either way.
+
+## A1. Unlock the texture stage on 8 GB — the top priority
+
+Target: `paint_split.py bake` completes and writes a painted GLB for `line_infantry` at ≤5.5 GiB peak.
+Expected cost: 15–40 min per asset. That is acceptable; the card is not.
+
+| # | task | gate |
+|---|---|---|
+| A1.1 | baseline capture (done 2026-11-24): `all` at 512/1024/2048/6 views; record peak, wall, failure point | recorded: 4.48 GiB after load, 5.80–6.59 GiB at forward, OOM 20 MiB |
+| A1.2 | install `mmgp` in a scratch venv and drive `diffuse` through `mmgp.offload` at the lowest profile; pin RAM for transfers | peak VRAM ≤5.5 GiB **and** the albedo views written |
+| A1.3 | fallback if mmgp fights the custom pipeline: block-swap the `down_blocks` / `mid_block` / `up_blocks` lists on both UNets with pinned async H2D, 1–2 blocks live (reference: JITBlockSwap) | same gate; block count is the knob, recorded per run |
+| A1.4 | lossless extras, each measured separately: attention slicing, VAE tiling, text encoder in 8-bit, dino already on CPU | each must show its own residency delta, or it is removed |
+| A1.5 | **the A/B that decides A0.1**: same seed, streamed vs whole-resident (borrow a bigger card, or run whole-resident with the desktop closed if it fits); compare albedo and let the vision gate judge | recorded verdict, either way; if no whole-resident run is possible, say so and use the best reduced-view run as the control |
+| A1.6 | bake pass on the streamed output; per-part texture at the texel floor | painted GLB; `glb_contract --kind aaa_pc` PASS; vision gate ≥ the library-composite baseline (7.0) |
+
+Risks to state up front: mmgp's RAM floor is 24 GB and this box has 31 GB with ~23 GB available, so the
+desktop (browser) has to go during a run, and pinned memory may need disabling if it fights the driver.
+If A1 lands at 25 min/asset, that is a **success**, not a compromise — a 24 GB card would buy ~20 minutes
+back, nothing else.
+
+## A2. Albedo without the texture model — parallel, zero VRAM
+
+Do not let A1 block the art gap. Projection texturing is the Substance workflow and it is CPU-bound:
+project the four reference views onto the per-part UV layout with a solved camera, bake to albedo, then
+hand-fix the seams the projection cannot reach. `docs/ASSEMBLY_MODEL.md` §7.3c parked this for a real
+reason (an orthographic bbox mapping cannot align a generated mesh to a flat drawing) — the fix is a
+camera solve, not a bigger card.
+
+Gate: per-part albedo at ≥1024 px/m, vision gate ≥7.0 with the material defects named and empty. Falsifier:
+if a solved projection still misaligns by more than a plate width, fall back to per-part triplanar library
+PBR with authored masks and say so.
+
+## A3. Parts, not monoliths
+
+The modular set already exists structurally (§0), but the parts are a **split** of one generated body, and
+the rifle is skinned into the body because no rigid cluster exists at the hands. Both are provenance
+defects, and they also cost VRAM per stage.
+
+| # | task | gate |
+|---|---|---|
+| A3.1 | segment the generated mesh semantically (`Hunyuan3D-Part` / P3-SAM, open weights) and compare against the shipped-wargear route | parts re-pose independently; a pauldron that deforms with the shoulder is not a part |
+| A3.2 | generate gear as its own objects (per-part generation at 8 GB is cheaper than one 1.4 M-face body) | per-part texel density ≥ the shared-atlas baseline; each part own budget, UV, bake, LOD |
+| A3.3 | sockets carry the gear: rigid parts parented to `SOCKET_*`, deforming parts skinned | drift 0.0 across a clip; a variant is a manifest edit |
+
+## A4. Quality by selection, not by luck
+
+Generation is single-sample, single-seed today. The measured finding from the agent research
+(`docs/AGENTIC_3D_RESEARCH.md` G3) is that distributing compute between generation *and* verification
+beats one lucky roll — and with time as the currency, five candidates are affordable.
+
+Gate: 5 seeds per asset, scored against the reference sheet by the certified vision gate, the best kept
+with its score and seed in the manifest; tail sampling (keep the top 10 %, reject below p=0.10). Falsifier:
+if the score spread across seeds is smaller than the gate's own repeat-noise, selection adds nothing —
+measure the spread before building the harness.
+
+## A5. In-house rig and clips — the most borrowed class
+
+Nine clips currently arrive by transfer from the reference corpus. Animation is the last place where we
+still ship someone else's work, and `docs/GENERATION_TRAINING_RESEARCH.md` §6 already states the route:
+**retarget, do not train**.
+
+| # | task | gate |
+|---|---|---|
+| A5.1 | retarget CC0 Mixamo clips onto the shared 22-bone rig; bake to NLA tracks | `glb_contract` clips present; render review against `docs/evidence/dow2-stance/` |
+| A5.2 | author the 9-clip set (idle, walk, run, aim, fire, reload, hit, death, melee) on our rig | playback speed 1:1 with the intended duration; no borrowed clip in the shipped unit |
+| A5.3 | procedural clips for proof only, never for shipping locomotion | recorded in the manifest as `provenance: procedural` |
+
+## A6. Training — practise on the corpus, ship on our own renders
+
+The decision is already written (`docs/GENERATION_TRAINING_RESEARCH.md` §1): train image/albedo/material
+LoRAs; **do not** train shape; retarget motion rather than training it. What this programme adds is the
+practice loop the owner asked for, with the IP line held:
+
+| # | task | gate |
+|---|---|---|
+| A6.1 | manufacture a paired dataset from our own configs → Blender renders → exact captions (the "unfair advantage" factory, §9 of that doc) | 150–300 tiles, 20 held out, provenance per shard |
+| A6.2 | train a tileable-albedo LoRA on a small Apache base (FLUX.2 klein 4B / Z-Image-Turbo 6B) | held-out set + `seam_score`; a blind A/B against the library that the vision gate scores |
+| A6.3 | **calibration only**: train a second LoRA on renders of the reference corpus to learn what "good" looks like in latent space; never ship it | it must beat A6.2 on the corpus and lose to it on our own art, or the corpus is not teaching what we think |
+| A6.4 | benchmark `Material Anything` (CVPR 2025) zero-shot against `derive_maps.py` on one mesh | adopt only if it fits 6 GB and beats the derived maps on the vision gate |
+
+Hard limits, measured: the 8 GB card is not the training constraint — the 31 GB RAM is (§1). A training
+run is scheduled like a render, one job at a time.
+
+## A7. The milestone that ends the borrowed era
+
+**A generated roster, live in test mode, with zero source-file geometry and zero borrowed clips.**
+
+Gate, per unit: `glb_contract --kind aaa_pc` PASS · vision gate ≥ the imported unit it replaces · clips
+authored (§A5) · provenance in the manifest naming **no** reference-corpus file · live at `localhost:8080`
+with `UNIT_ASSET_REV` bumped and the served bytes matching disk.
+
+First target: `line_infantry` (the measured best case, 95 % as an import — a fair yardstick). Then the
+seven Phase-One roles in `AGENTS.md`. When all seven are in-house at or above their imports, Track B is
+calibration-only and the IP question is closed.
+
+## A8. Dead ends — do not chase (each measured or sourced)
+
+| approach | why not |
+|---|---|
+| buy the 24 GB card first | it buys wall-clock and 4K-in-one-pass; it unlocks nothing that block streaming does not (A0.1) |
+| quantise first (GGUF Q4 / INT8) to fit | conv-heavy UNets drift; city96 (primary): "quantization wasn't feasible for regular UNET models (conv2d)". Stream first, quantise last |
+| whole-module offload (`enable_model_cpu_offload`) | it offloads the UNet as one 3.65 GiB object; when the forward needs it, all of it returns. No gain — measured here, twice |
+| `enable_sequential_cpu_offload` as-is | the right granularity, but this custom pipeline dies on meta-device init ("META device type not an accelerator") — that is what mmgp exists to fix |
+| reduce views / resolution to fit | measured 2026-11-24: 6 → 4 → 3 views left residency at 5.80–5.96 GiB. Activations are not the driver |
+| per-tensor streaming | PCIe-dominated; ComfyUI's own lowvram path measured ~4.5 min/it against 12.3 s/it for block-swap |
+| decimate a 1.4 M-face mesh to 12 000 | destroys the curvature the generator produced; the AAA tier exists precisely so we do not do this |
+| train a shape model | 3.3B DiT, datacenter training; the fix is better input images and retopo |
+| train an animation model | SMPL corpora then retarget anyway; retargeting is the cheaper path to 9 clips |
+
+---
+
+## Track B — the reference corpus (status and shortlist)
+
+**Track B shortlist** (reference corpus — the yardstick and the fallback; the authoritative order is §3):
 
 0a. **The reference kit is imported and a board is live on it.** `tools/xcom2/build_xcom_plot.py` lays the
    reference's own modules out on a boulevard plan and writes a board our engine loads: road modules
@@ -60,6 +249,22 @@ record: `docs/BOARD_3D_GRID.md` §4b.
    almost none.
 
 Authority and detail:
+
+**Track A (in-house generation):**
+
+- [`docs/STYLE_BANDS.md`](docs/STYLE_BANDS.md) — the published bands and where our profiles sit; the
+  target is AAA-PC and the dead-end list there is binding.
+- [`docs/ASSEMBLY_MODEL.md`](docs/ASSEMBLY_MODEL.md) — how characters are actually built (parts, sockets,
+  per-part bakes), what we do instead, and §10/§11 on the texture stage and its VRAM reality.
+- [`docs/IMG23D.md`](docs/IMG23D.md) — the shape stage: engines, the spec-sheet multiview route
+  (`panel.py`), the per-view rescaling trap, and the measured numbers.
+- [`docs/GENERATION_TRAINING_RESEARCH.md`](docs/GENERATION_TRAINING_RESEARCH.md) — what to train and what
+  not, the 8 GB / 31 GB envelope, dataset manufacture, and the evaluation gates.
+- [`docs/AGENTIC_3D_RESEARCH.md`](docs/AGENTIC_3D_RESEARCH.md) — what agents can and cannot do in Blender,
+  the five transferable mechanisms, and the ranked gaps (G1–G8).
+- [`docs/3D_ASSETS.md`](docs/3D_ASSETS.md) — the 3D operating manual and the GLB contract.
+
+**Track B (reference corpus):**
 
 - [`docs/ASSET_SPEC.md`](docs/ASSET_SPEC.md) — **the contract**, source-agnostic: what any asset
   must satisfy to work here, every item labelled measured / engine / choice. Read this first.
@@ -162,20 +367,23 @@ trim and camo identity. Final authored factors: armour 0.10/0.55, metal_trim 0.5
 
 **Root cause of the material gap, measured** (`docs/ASSEMBLY_MODEL.md` §10): the competitors run a
 dedicated PBR *texture-generation* model; we never do. Ours is wired (`tools/img23d/paint_run.py`,
-Hunyuan3D-Paint) and all four dependency blockers are solved, but it **does not fit 8 GB** — it OOMs while
-loading the 2B weights (20 MB allocation failing with 80-135 MB free), runs on CPU but then dies in the
-CUDA-only renderer. **This is the concrete reason our materials are not at competitor tier, and the 24 GB
-card is the unlock.** Until then the albedo is a composite of a 1K library and a flat tint.
+Hunyuan3D-Paint) and all four dependency blockers are solved, but it **does not fit 8 GB as a single
+process** — it OOMs while loading the 2B weights, runs on CPU but then dies in the CUDA-only renderer.
+**This is the concrete reason our materials are not at competitor tier.** (Corrected 2026-11-24: the fix
+is **granularity**, not a 24 GB card — see A0.1. The stage already runs at 4.48 GiB resident; it fails by
+20 MiB at the forward.) Until A1 lands the albedo is a composite of a 1K library and a flat tint.
 
 **Complete-looking assets without the texture model** (§11): shipped authored art is used only where the
 slot genuinely matches (Cadian camo on the trousers, IG kit on the webbing) and the plates keep tinted
 library albedo, which is solid navy — the concept's actual colour. Putting the camo on the *plates* was the
 gate's critical defect; corrected. **The certified gate now returns `continue`, 7.0 across all five
 features, with an empty defect list.** The multi-process paint split is **built** (`tools/img23d/paint_split.py`, §11b): stage 1 (renderer)
-**works** and produced 6 normal + 6 position maps; stage 2 (diffusion) needs **6.38 GiB** and this card
-offers **~6.2 GiB** with the desktop running — **~180 MB short**, measured three times. Six faults were
-fixed to get this far (PIL control maps, channel-last map resampling, mesh_utils import, and three offload
-API failures). Unblocks with ~200 MB of free VRAM or the 24 GB card; the command is in §11b.
+**works** and produced 6 normal + 6 position maps. Stage 2 (diffusion) was recorded on 2026-11-24 as
+**6.38 GiB needed against ~6.2 GiB available**, and re-measured the same day after the dino-on-CPU patch
+as **4.48 GiB resident, 5.80–6.59 GiB at the forward, OOM by 20 MiB** — the failure moved from the load
+to the forward, and view slicing (3 and 4 views) did not move it. Six faults were fixed to get this far
+(PIL control maps, channel-last map resampling, mesh_utils import, and three offload API failures).
+**A1 is the unblock, and it is streaming, not hardware.**
 
 The gate's remaining defects are now **source geometry, not material**: bulbous helmet, thin groin plate,
 stockier proportions. Those come from the generated mesh and cannot be fixed downstream — they need better
@@ -183,11 +391,24 @@ source geometry. Open beyond that: an authored albedo set (compositing cannot cl
 authored/sourced separately (step 3), which also fixes weapon separability; P3-SAM for units with no
 shipped gear (step 4).
 
-## 1. Current programme
+## 1. Two tracks
 
-Copy DoW2 units 1:1 — geometry, rig, weights, materials, weapons, clips — and drive them from a
-turn-based action system. DoW2 is an RTS, so the deliverable is its **action library**, not its
-locomotion cycles.
+**Track A — in-house generation (the product).** Geometry, materials, rig and clips produced here from our
+own concept art, at the AAA-PC band, IP-clean. Programme and gates: the Track A sections above. This is
+where the work goes; nothing in Track B is a prerequisite for it.
+
+**Track B — the reference corpus (the yardstick).** DoW2 units and XCOM2 map pieces copied 1:1, measured,
+and scored — used as the quality benchmark, the calibration corpus for A6, and the playable fallback while
+Track A catches up. For DoW2 the deliverable is its **action library** (it is an RTS, so its locomotion
+cycles are not the point); for XCOM2 it is the plot/kit grammar. Track B output is not shipped as our art.
+
+### The correction that decides the rest of this document
+
+Until 2026-11-24 this file said the 24 GB card was the unlock for the texture stage. That was wrong, and
+the measurement that disproves it is in A0.1: the stage runs at 4.48 GiB resident on a card with 6.3 GiB
+free and fails a 20 MiB allocation, while its largest single streamable tensor is 56.2 MiB. We were
+holding the model whole and shrinking the work; the ecosystem holds the work and streams the model. That is
+the whole of A1, and it costs time, which is the resource we have.
 
 ## 2. State, measured (2026-11-18, session 2)
 
@@ -570,6 +791,31 @@ which P1 replaces).
 
 ## 3. Ordered next work
 
+The order is the order. Track A first; Track B runs alongside it and never blocks it.
+
+**Now (Track A, in this sequence):**
+
+1. **A1.2 — mmgp on the diffuse pass.** Nothing else in Track A can produce a textured asset until the
+texture stage runs on this card, and it is one integration against a known-good reference. Expected first
+run: 15–40 min per asset. Gate: peak ≤5.5 GiB and albedo views written. If mmgp fights the custom
+pipeline, go straight to A1.3 (block swap) rather than spending a session on API fights — the fallback is
+bounded and its numbers are measured.
+2. **A1.5 — the A/B that settles A0.1.** One streamed run and one whole-resident run at the same seed,
+judged by the vision gate. Record the verdict in this file whichever way it goes; if streaming is not
+lossless here, the hardware plan changes and we need to know before spending weeks on A1.3.
+3. **A1.6 + A3.2 — painted, per-part output.** The bake pass on streamed views, per part, at the texel
+floor. Gate: `aaa_pc` PASS and vision gate ≥7.0.
+4. **A2 — the projection albedo**, in parallel with 1–3, because it needs no GPU and closes the art gap
+without waiting for A1.
+5. **A4 — candidate sets** once A1 is stable, because selection multiplies whatever quality the generator
+reaches and it is pure time.
+6. **A5 — rig and clips**: the last borrowed class, and the one that makes a unit unambiguously ours.
+7. **A6 — the training loop**, when the corpus from A6.1 exists (it is manufactured from configs, so it
+can start any time and is a good overnight job).
+8. **A7 — the milestone**: seven Phase-One roles in-house at or above their imports, live in test mode.
+
+**Alongside (Track B, each with its gate, none of it blocking A):**
+
 0. **The prefab programme** (§2c11): P0 material spine first, then P1 kit classification. P0 is a
    re-export through a new master material and changes every later render; P1 decides which shipped
    pieces are architecture. Do not start P3 (prefab library) before P0 lands, or its verdict will be
@@ -587,6 +833,9 @@ which P1 replaces).
 4. **Ground contact per action**: measure and, where a turn-based consumer needs it, normalise the
    root height per clip. Deaths, getups and leaps legitimately go below the origin (measured: lictor
    leap 1.34 m, guardsman getup 1.42 m) because the shipped clip carries the fall.
+
+**Deliberately not now:** the 24 GB card (A0.1), shape-model training (A8), quantisation-first (A8), and
+any work whose gate is "it ran without error".
 
 ## 4. Testing — the gate is visual
 
@@ -615,6 +864,27 @@ Required review for every build:
 
 ## 5. Commands
 
+**Track A (in-house generation, 8 GB):**
+
+```bash
+# shape from a spec sheet (panels first — see docs/IMG23D.md)
+tools/img23d/panel.py sheet.png --out /tmp/views --box front:X,Y,W,H --box side:X,Y,W,H --mirror left=side
+tools/img23d/img23d.py --front /tmp/views/front.png --left /tmp/views/left.png \
+  --right /tmp/views/side.png --back /tmp/views/back.png --seed 7 --resolution 384
+
+# texture stage, split into processes (stage 1 works; stage 2 is A1)
+PAINT_DEVICE=cuda tools/img23d/.venv/bin/python tools/img23d/paint_split.py all \
+  --mesh output/img23d/<unit>_mv/lod0_uv.glb --image output/img23d/<unit>_mv/front.png \
+  --work output/aaa/paint --out output/aaa/paint/<unit>_painted.glb \
+  --res 512 --render 1024 --texture 2048 --views 6
+
+# AAA-PC assembly, gated end to end
+tools/build_unit_aaa.sh <unit-id> <high-poly.glb> <reference-rigged.glb> <faction>
+python3 tools/glb_contract.py output/aaa/<unit-id>/<unit-id>.glb --kind aaa_pc
+```
+
+**Track B (reference corpus):**
+
 ```bash
 export DOW2_RETRIB=<unpacked DoW2 data>    # needs sga_art/ and attrib-decoded/
 python3 tools/dow2/build_community_units.py --list
@@ -623,6 +893,27 @@ python3 tools/dow2/build_community_units.py
 ```
 
 ## 6. Standing rules (learned, do not relearn)
+
+**Track A rules (2026-11-24, each one paid for):**
+
+- **Never make a whole model, grid or atlas the atomic unit.** State the peak in the log and the
+  manifest, or the stage is not finished (A0).
+- **An OOM is a granularity fault until proven otherwise.** Four recorded OOMs, four wrong-grained
+  attempts. Reach for block streaming before resolution, and resolution before quantisation.
+- **Streaming is lossless; tiling and quantisation are not.** Do not accept a seam or a numerical drift
+  to save memory when time can pay for it instead.
+- **Granularity decides the speed of the same technique** (12.3 s/it vs ~4.5 min/it). Per-tensor
+  streaming is PCIe-dominated; per-block with pinned async is nearly free.
+- **A 20 MiB failure on a 3.65 GiB model is not a hardware verdict.** Do the arithmetic: largest tensor
+  ÷ model size is the headroom you have not used.
+- **Time is the budget; say the number.** 15–40 min per textured asset is acceptable and must be written
+  down, or the next session will call it a regression.
+- **Train the small models, retarget the motion, manufacture the data.** Shape training and motion
+  training are not the answer at 8 GB / 31 GB.
+- **The IP line is a gate, not a preference**: a shipped unit names no reference-corpus file in its
+  manifest (A7).
+
+**Track B rules:**
 
 - **Use the community importer for assembly.** Do not rebuild bone construction or pose conversion by
   hand; the recipe is in `docs/DOW2_COMMUNITY_TOOLCHAIN.md`.
