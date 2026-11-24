@@ -63,7 +63,10 @@ echo "master mesh: $OUT/front.glb"
 grep -E '^\[img23d\] stats' "$OUT/shape.log" | tail -1 || true
 cat <<EOF
 
-next (not run here — each is a separate stage with its own gate):
+next (each is a separate stage with its own gate; protocol: docs/RENDER_PROTOCOL.md):
+  # look at it first — the review render is 1 s for four views
+  tools/blender_run.sh --job render -- -b -P tools/blender/render_review.py -- \
+      --glb $OUT/front.glb --out $OUT/review
   # UVs, then the AAA-PC assembly, then the contract
   blender -b -P tools/blender/uv_prepare.py -- --input $OUT/front.glb --output $OUT/lod0_uv.glb
   python3 tools/glb_contract.py $OUT/lod0_uv.glb --kind prop      # expect FAIL until retopo/bake

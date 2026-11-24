@@ -27,6 +27,7 @@ Authorities: `Imperium-of-Ash/docs/game-design/FACTION_IDENTITY.md` (art rules),
 | `tools/blender/inspect_mesh.py` | decimate + inspect render | writes `mesh_report.json` |
 | `tools/blender/uv_prepare.py` | weld, unwrap, origin | **required** before rigging or texturing |
 | `tools/blender/rig_unit_proof.py` | 22-bone humanoid rig + idle/walk/aim | proof-grade clips |
+| `tools/blender/render_review.py` | **the review render** — 4 views, clay or material, timing in JSON | protocol and measured costs: `docs/RENDER_PROTOCOL.md` |
 | `tools/blender/preview_unit_materials.py` | material preview render | heuristic zones, review target |
 | `tools/blender/tile_generator.py` | environment/prop kit | existing 2D tile source; GLB export path pending |
 | `tools/pbr/build_material_manifest.py` | material demand plan + prompts | 79 items → 22 image generations |
