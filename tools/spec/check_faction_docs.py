@@ -66,6 +66,17 @@ def retired_keys(canon: str) -> dict[str, str]:
     return out
 
 
+FOREIGN = {
+    'iron_directorate': ['directorate', 'iron directorate'],
+    'radiant_concord': ['concord'],
+    'cinderborn': ['cinderborn', 'sons of cinder', 'cinder'],
+    'chrono_revenants': ['revenant'],
+    'parasitic_bloom': ['bloom'],
+    'void_corsairs': ['corsair'],
+    'wreckstorm_clans': ['wreckstorm'],
+}
+
+
 def role_matrix(doc: str) -> list[tuple[str, str]]:
     """(unit, silhouette idea) rows from the '| unit | silhouette idea ...' table."""
     rows = []
@@ -122,6 +133,7 @@ def main() -> int:
     unit_cfg = REPO / 'configs' / 'units'
     fac_cfg = REPO / 'configs' / 'factions'
     missing_cards, palette_misses, dup_sil, bad_weapons, species_miss = [], [], [], [], []
+    salvage_fails = []
     for cfg in sorted(unit_cfg.glob('*.json')):
         faction = cfg.stem
         kit = gd / 'factions' / f'{faction}_FACTION_KIT.md'
@@ -149,6 +161,18 @@ def main() -> int:
         for fam in set(re.findall(r'\*\*Weapon:\*\*\s*`([a-z_]+)`', doc)):
             if weapons and fam not in weapons:
                 bad_weapons.append(f'{faction}/{fam}: not in canon §3.5')
+        # salvage law (FACTIONS L5, canon 3.6): every card names a foreign part it stole, and the source
+        # faction is identifiable. Only Wreckstorm carries the law today, but the check is general.
+        lines = re.findall(r'- \*\*Salvage[^\n]*', doc)
+        if lines or faction == 'wreckstorm_clans':
+            cards = len(re.findall(r'^### `', doc, re.M))
+            if len(lines) != cards:
+                salvage_fails.append(f'{faction}: {cards} cards but {len(lines)} Salvage fields')
+            for line in lines:
+                named = [k for k, toks in FOREIGN.items()
+                         if k != faction and any(t in line.lower() for t in toks)]
+                if not named:
+                    salvage_fails.append(f'{faction}: Salvage line names no foreign faction: {line[:70]}…')
         # species / body class: what the register permits must be stated in the doc, so a faction's
         # species cannot silently drift (the "human in scrap" defect, 2026-11-24)
         classes = register.get(faction, '')
@@ -163,6 +187,7 @@ def main() -> int:
     check('silhouette ideas unique per faction', dup_sil, f'{len(dup_sil)} collisions')
     check('weapon families are canonical', bad_weapons, f'{len(bad_weapons)} unknown')
     check('species/body class stated per faction', species_miss, f'{len(species_miss)} missing')
+    check('salvage law honoured (foreign part named)', salvage_fails, f'{len(salvage_fails)} issues')
 
     # 3 legacy keys anywhere in game-design. The canon is the register, and a retirement note is allowed
     # to name the key it retires — so skip the canon, and skip any line that says retired/legacy.
