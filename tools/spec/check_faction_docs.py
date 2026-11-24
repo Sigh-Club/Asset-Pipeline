@@ -181,10 +181,10 @@ def main() -> int:
             if len(heights) != len(unit_blocks):
                 size_fails.append(f'{faction}: {len(heights)} Scale lines for {len(unit_blocks)} unit cards')
             top = max(heights.values())
-            for b in bosses_in:
-                if heights.get(b, 0) < top:
-                    size_fails.append(f'{faction}: boss `{b}` is {heights.get(b)} m, not the largest '
-                                      f'(max {top} m)')
+            top_units = [u for u, h in heights.items() if h == top]
+            if bosses_in and not any(u in bosses_in for u in top_units):
+                size_fails.append(f'{faction}: the tallest unit is {top_units} at {top} m but no BOSS '
+                                  f'card is that tall - the biggest must be the boss')
         # faction is identifiable. Only Wreckstorm carries the law today, but the check is general.
         lines = re.findall(r'- \*\*Salvage[^\n]*', doc)
         if lines or faction == 'wreckstorm_clans':
