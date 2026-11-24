@@ -36,6 +36,117 @@ evidence for that claim is A0.1, and it is the single most important correction 
 | vision gate | **certified** | 7.0 across five features, defect list empty |
 | albedo | **the art gap** | library composite × tint; not an authored set |
 | clips | **borrowed** | 9 clips transferred from the reference corpus |
+| **sheet → master mesh** | **works** | `tools/sheet_to_mesh.sh`: line-infantry sheet → 163 492 verts, watertight, 158.6 s; reads as the unit |
+| **review render** | **protocolised** | `tools/blender/render_review.py` + `docs/RENDER_PROTOCOL.md`: 4 views in 1.0 s; no bespoke preview scripts |
+
+**Art generation — state 2026-11-24, paused on quota.** Sheets live in
+`~/Downloads/gemini/HQ IOA/`, foldered by faction, named `<faction>__<unit>__<nn>.png`, manifest in
+`_rename_manifest.json`. Measured coverage: Iron Directorate 23 sheets (8 of 10 units), Wreckstorm 31
+(12 of 12), Concord 9, Cinderborn 1, Bloom 1, Revenants 1, Corsairs 1, plus 12 unmapped utility/biomech
+sheets for Directorate logistics and Forge/Hive props.
+
+Queue and corrections: `output/gemini/_RENDER_QUEUE.md`; prompts persisted in `output/gemini/_prompts/`.
+Priority 1 on resume (6 gens, prompts corrected and ready): `ironclad_warden` and `ashrim_raiders` never
+ran, and four sheets must be re-run because the art was wrong — Pathfinder drew **two barrels** (one gun
+only), the jump troops (`assault_breachers`, `storm_talons`) were drawn as riflemen when **jump troops are
+melee troops** (maul and powered talons), and `suppression_team` came back rifle-shaped when it is an
+**HMG/heavy autocannon**. Canon records these as R13 and R14; `maul` was added to the weapon families.
+
+**The sheet → mesh chain is PROVEN and needs no quota.** `tools/sheet_to_mesh.sh <sheet> <unit-id>` cuts
+the orthographic views (`tools/img23d/split_sheet.py`) and builds a master mesh. Measured on the Iron
+Directorate line-infantry sheet: 158.6 s, 163 492 verts, watertight, and the review render reads as the
+unit. The review render itself is `tools/blender/render_review.py` — **1.0 s for four views** — and it is
+the only review entry point: protocol, verified environment traps and measured costs in
+`docs/RENDER_PROTOCOL.md`. Do not write another preview script.
+
+---
+
+## Contents
+
+`START HERE` (tomorrow, in order) · `A0–A8` in-house generation programme · `Track B` reference corpus ·
+`R0` AAA tier (built) · `R1` two tracks · `R2` reference-corpus state · `R2b–R2c11` map/prefab records ·
+`R3` ordered next work · `R4` testing · `R5` commands · **`R7` render protocol and state** ·
+**`R8` asset map: every work item, state, evidence** · `R9` standing rules
+
+# START HERE — tomorrow's session, in order
+
+Steps 1 and 3 need **no Gemini at all** — the backlog review and the mesh chain both run today. Step 2 needs
+six generations and must wait for the quota window to reset; steps 4–5 follow the windows.
+
+**First command of the session** (proves the docs still agree before anything is built):
+
+```bash
+python3 tools/spec/check_faction_docs.py      # must be 9/9 PASS
+```
+
+## 0. Read, in this order (30 minutes, no GPU)
+
+1. `docs/game-design/ASSET_CANON.md` — the register, the five faction construction laws, the kit vocabulary,
+   the 14 recorded defects. Every card and every prompt obeys it.
+2. `output/gemini/_RENDER_QUEUE.md` — coverage, the queue, the corrections.
+3. `docs/RENDER_PROTOCOL.md` — the render commands and the traps that cost time on 2026-11-24.
+4. `docs/IMG23D.md` § "Spec sheet → master mesh" — the chain and its seven traps.
+5. `docs/game-design/factions/<faction>_FACTION_KIT.md` for whichever faction is being worked.
+
+## 1. Review the backlog (no quota, 1 hour)
+
+25 sheets arrived unread because the image budget was hit. Before generating anything:
+build one contact sheet per faction folder and read it against that faction's law.
+
+```bash
+cd ~/Downloads/gemini/HQ\ IOA/iron_directorate
+magick montage *.png -tile 6x -geometry 400x225+4+4 -background '#222' /tmp/contact_id.jpg
+```
+Check, per sheet: the faction law (salvage for Wreckstorm, regulation markings for the Directorate, ledger
+marks for Cinderborn, countdown glyphs for Revenants, dispersal organs for Bloom, chassis manufacture for
+Concord), size order, and **one weapon per figure**.
+
+## 2. Finish Iron Directorate (6 generations, prompts ready and corrected)
+
+`output/gemini/_prompts/`: `id_ironclad_warden.txt`, `id_ashrim_raiders.txt` (never ran);
+`id_pathfinder_scouts.txt` (one gun — it drew two barrels), `id_assault_breachers.txt` (breaching maul, no
+rifle), `id_storm_talons.txt` (powered talons, no carbine), `id_suppression_team.txt` (HMG, not a rifle).
+
+```bash
+tools/review/gemini_ask.py --prompt "$(cat output/gemini/_prompts/id_ironclad_warden.txt)" \
+  --save-images output/gemini/id_ironclad_warden --max-wait 480 --stable-s 12
+```
+Then copy into `~/Downloads/gemini/HQ IOA/iron_directorate/iron_directorate__<unit>__<nn>.png`.
+
+## 3. Push what exists through the mesh chain (no quota, GPU only)
+
+54 sheets already exist. Each is one command and ~3 minutes of GPU:
+
+```bash
+tools/sheet_to_mesh.sh "$HOME/Downloads/gemini/HQ IOA/iron_directorate/iron_directorate__line_infantry__01.png" line_infantry
+# then look at it, always:
+tools/blender_run.sh --job render -- -b -P tools/blender/render_review.py -- \
+    --glb output/sheets/line_infantry/front.glb --out output/sheets/line_infantry/review
+```
+Record which units produce a mesh that *reads* as the card and which do not. That is the measurement the
+shape stage has never had per unit.
+
+## 4. Then the faction batches, one per window
+
+Cinderborn (11, needs the ledger field on its cards first) → Concord (8) → Bloom (8) → Revenants (7,
+needs the countdown field) → Corsairs (7). Family sheets are not unit sheets: crop by hand.
+
+## 5. Still open, needs the owner (do not invent)
+
+`warp_riders` (mounted or beast-pack), `tomb_obelisk` (emplacement or map prop), `neon_runner` (skimmer or
+foot), `hulk_frigate` (map hazard or unit). Roster balance rows for the Concord chassis/drones/choir and
+the Wreckstorm beasts are deliberately unset.
+
+## Do not, tomorrow
+
+- Do not write a fifth preview script — add a flag to `render_review.py`.
+- Do not fuse the three-quarter hero view into the shape stage.
+- Do not treat a family sheet as a unit sheet (the splitter warns; heed it).
+- Do not re-run the shape stage to fix materials — the master has no texture by design.
+- Do not invent roster ranges to fill a table.
+- Do not generate against a card that has not had its faction law field added.
+
+---
 
 **The cause is granularity, not the card.** Measured from our own checkpoint: the paint UNet is 3.65 GiB
 (`unet` 2.09 + `unet_dual` 1.65), its **largest single tensor is 56.2 MiB**, its largest block group
@@ -283,7 +394,7 @@ Authority and detail:
 
 ---
 
-## 0. AAA-PC tier — built and gated (2026-11-23)
+## R0. AAA-PC tier — built and gated (2026-11-23)
 
 The pipeline can now produce the published AAA-PC band from an existing generative source, and refuses
 to pass unless every gate passes:
@@ -391,7 +502,7 @@ source geometry. Open beyond that: an authored albedo set (compositing cannot cl
 authored/sourced separately (step 3), which also fixes weapon separability; P3-SAM for units with no
 shipped gear (step 4).
 
-## 1. Two tracks
+## R1. Two tracks
 
 **Track A — in-house generation (the product).** Geometry, materials, rig and clips produced here from our
 own concept art, at the AAA-PC band, IP-clean. Programme and gates: the Track A sections above. This is
@@ -410,7 +521,7 @@ free and fails a 20 MiB allocation, while its largest single streamable tensor i
 holding the model whole and shrinking the work; the ecosystem holds the work and streams the model. That is
 the whole of A1, and it costs time, which is the resource we have.
 
-## 2. State, measured (2026-11-18, session 2)
+## R2. State, measured (2026-11-18, session 2)
 
 | piece | state | evidence |
 |---|---|---|
@@ -789,7 +900,7 @@ sizes and cover boxes), `terrain_bundle.py` (ground blending), `decal_kit.py` (4
 `boardLight.ts` (baked light rig), `structureShells.ts` + `buildingPrefabs.ts` (the current shells,
 which P1 replaces).
 
-## 3. Ordered next work
+## R3. Ordered next work
 
 The order is the order. Track A first; Track B runs alongside it and never blocks it.
 
@@ -837,7 +948,7 @@ can start any time and is a good overnight job).
 **Deliberately not now:** the 24 GB card (A0.1), shape-model training (A8), quantisation-first (A8), and
 any work whose gate is "it ran without error".
 
-## 4. Testing — the gate is visual
+## R4. Testing — the gate is visual
 
 The numeric gate measures deformation from each mesh's own bind; it passed shard piles. The gate that
 catches a wrong bind, a missing part or a broken animation is **looking at renders**.
@@ -862,15 +973,21 @@ Required review for every build:
    body height (usually a fall or a leap, not an explosion);
 4. record the verdict in this file, not just in the report.
 
-## 5. Commands
+## R5. Commands
 
 **Track A (in-house generation, 8 GB):**
 
 ```bash
-# shape from a spec sheet (panels first — see docs/IMG23D.md)
+# THE chain: generated sheet -> orthographic views -> master mesh (proven 2026-11-24)
+tools/sheet_to_mesh.sh "$HOME/Downloads/gemini/HQ IOA/<faction>/<faction>__<unit>__01.png" <unit-id>
+tools/img23d/split_sheet.py sheet.png --out DIR --order front,right,back,hero   # the step inside it
+
+# review render — the only review entry point (docs/RENDER_PROTOCOL.md)
+tools/blender_run.sh --job render -- -b -P tools/blender/render_review.py -- \
+    --glb output/sheets/<unit>/front.glb --out output/sheets/<unit>/review
+
+# hand-cut panels, when a sheet is a family sheet or the splitter refuses it
 tools/img23d/panel.py sheet.png --out /tmp/views --box front:X,Y,W,H --box side:X,Y,W,H --mirror left=side
-tools/img23d/img23d.py --front /tmp/views/front.png --left /tmp/views/left.png \
-  --right /tmp/views/side.png --back /tmp/views/back.png --seed 7 --resolution 384
 
 # texture stage, split into processes (stage 1 works; stage 2 is A1)
 PAINT_DEVICE=cuda tools/img23d/.venv/bin/python tools/img23d/paint_split.py all \
@@ -892,7 +1009,64 @@ python3 tools/dow2/build_community_units.py --only dow_ig_guardsman
 python3 tools/dow2/build_community_units.py
 ```
 
-## 6. Standing rules (learned, do not relearn)
+## R7. Render — what is protocolised and what is not
+
+**Protocol: `docs/RENDER_PROTOCOL.md`.** It is the single page for render commands, verified environment
+traps and measured costs. Do not write another preview script.
+
+| need | entry point | state | measured |
+|---|---|---|---|
+| judge a mesh (form, silhouette) | `tools/blender/render_review.py` (via `blender_run.sh --job render`) | **works, protocolised** | 4 views 1.0 s, 3 s wall |
+| judge materials on a mesh | same, `--material`; or `preview_unit_materials.py` | **works** | seconds |
+| visual-gate ortho proof | `tools/blender/ortho_proof.py` | **works** | seconds |
+| 8-direction sprite masters | `master_render.py` (+ `RENDERING_STANDARDS.md`) | **works**, sprite tier only | ~5/22/43 s per frame by quality |
+| normal / AO bake | `aaa_bake.py`, `bake_normal_maps.py`, `bake_ao_maps.py` | **works** | 5.4 s / 9.3 s at 4K |
+| VRAM gating + job profiles | `tools/blender_run.sh`, `tools/gpu_policy.py` | **works** | render 2200 MB, bake 3600 MB, shape 5600 MB |
+| in-engine footage | test mode, `localhost:8080` | **works** | — |
+
+**Not covered by the protocol, stated plainly:** there is no *automated* pass/fail on a render — the review
+is eyes plus the vision gate (`tools/review/`); and no render is a verdict on quality by itself (R4).
+
+## R8. Asset map — every work item, its state, and the evidence
+
+Legend: **WORKS** = verified on this box · **PARTIAL** = some of it runs, the rest is blocked or unbuilt ·
+**BLOCKED** = waits on a named thing · **NOT STARTED** = nothing built yet · **DECIDE** = needs the owner.
+
+| work item | state | evidence / blocker |
+|---|---|---|
+| shape generation (2mv / 2mini) at 8 GB | **WORKS** | 4.5 GiB peak, 96–158 s, octree 384, watertight outputs |
+| generated sheet → orthographic views | **WORKS** | `split_sheet.py`, 4 figures detected, panels 264x471 |
+| sheet → master mesh | **WORKS** | 163 492 verts, watertight, 158.6 s (line infantry) |
+| review render | **WORKS** | `render_review.py`, 4 views in 1.0 s, `RENDER_PROTOCOL.md` |
+| texture stage: render pass | **WORKS** | 11 s, 6 normal + 6 position maps |
+| texture stage: diffusion pass | **BLOCKED** | OOM by 20 MiB at the forward; A1 (mmgp / block swap) unbuilt |
+| texture stage: bake pass | **NOT STARTED** | never reached; A1.6 |
+| generated albedo | **PARTIAL** | library composite × tint only — the art gap (A2) |
+| UV / decimate / rig / LOD / assembly | **WORKS** | no VRAM wall; bake 5.4 s / 9.3 s |
+| AAA-PC assembly (parts, sockets, per-part bakes) | **WORKS** | 120 000 tris, 1 366 px/m, 4 parts, `aaa_pc` PASS |
+| full LOD chain (120K→60K→25K→10K) | **PARTIAL** | profile declares it; only LOD0 is built |
+| material-slot transfer audit | **PARTIAL** | slots transfer by nearest surface, unaudited |
+| vision gate | **WORKS** | certified, 7.0 across five features, empty defect list |
+| clips / animation | **PARTIAL** | 9 clips, all **transferred** from the reference corpus (A5) |
+| faction docs: canon, 7 kits, unit cards, worlds | **WORKS** | 70 cards, 9 biomes, gate 9/9 |
+| doc consistency gate | **WORKS** | `tools/spec/check_faction_docs.py` 9/9 |
+| generated art: Iron Directorate | **PARTIAL** | 8 of 10 units; 6 sheets need re-running (R13/R14 defects) |
+| generated art: Wreckstorm | **WORKS** | 12 of 12 units incl. beasts and warbeast |
+| generated art: Cinderborn / Bloom / Revenants / Corsairs | **PARTIAL** | 1 unit each of 11 / 9 / 8 / 8 |
+| generated art: Concord | **PARTIAL** | chassis + drones + tiers; 8 planned units unrendered |
+| generation quota | **BLOCKED** | Gemini image limit; windows reset ~5 h |
+| unmapped sheets (utility mechs, biomech) | **DECIDE** | assign to Directorate logistics / Forge+Hive props, or discard |
+| DoW2 reference corpus | **WORKS** | 45 units live, 542 actions, scorecard 82–95 % (Track B) |
+| sprite tier (8-dir atlases) | **WORKS (legacy)** | superseded for 3D; still shipped for some screens |
+| environment kit | **PARTIAL** | 904 props; 1 ground tile; 6 authored parcels vs XCOM's 172 |
+| prefab programme (P0–P7) | **NOT STARTED** | researched, `PREFAB_PIPELINE.md`; P0 material spine first |
+| board / plot generator | **WORKS** | 7 plot types, cover within 2 %, 0 sealed pockets |
+| roster balance rows for new units | **DECIDE** | deliberately unset: Concord chassis/drones/choir, Wreckstorm beasts |
+| unit rulings pending | **DECIDE** | `warp_riders`, `tomb_obelisk`, `neon_runner`, `hulk_frigate` |
+| shape-model training | **NOT STARTED (by decision)** | A6/A8: do not train shape |
+| motion training | **NOT STARTED (by decision)** | A5/A8: retarget, do not train |
+
+## R9. Standing rules (learned, do not relearn)
 
 **Track A rules (2026-11-24, each one paid for):**
 
