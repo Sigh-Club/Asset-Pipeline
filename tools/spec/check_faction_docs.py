@@ -80,6 +80,22 @@ def role_matrix(doc: str) -> list[tuple[str, str]]:
     return rows
 
 
+def faction_register(canon: str) -> dict[str, str]:
+    """key -> permitted body classes, from the canon's faction register table."""
+    out = {}
+    m = re.search(r'## 1\. Faction register(.*?)\n---', canon, re.S)
+    if not m:
+        return out
+    for row in m.group(1).splitlines():
+        if not row.startswith('| `'):
+            continue
+        cells = [c.strip() for c in row.strip('|').split('|')]
+        if len(cells) < 4:
+            continue
+        out[cells[0].strip('` ')] = cells[3]
+    return out
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument('--game-design', type=Path, default=DEFAULT_GD)
@@ -95,6 +111,7 @@ def main() -> int:
     weapons = canon_weapons(canon)
     biomes = canon_biomes(canon)
     retired = retired_keys(canon)
+    register = faction_register(canon)
 
     results: list[dict] = []
 
@@ -104,7 +121,7 @@ def main() -> int:
     # 1 + 2 + 4 + 5, per faction
     unit_cfg = REPO / 'configs' / 'units'
     fac_cfg = REPO / 'configs' / 'factions'
-    missing_cards, palette_misses, dup_sil, bad_weapons = [], [], [], []
+    missing_cards, palette_misses, dup_sil, bad_weapons, species_miss = [], [], [], [], []
     for cfg in sorted(unit_cfg.glob('*.json')):
         faction = cfg.stem
         kit = gd / 'factions' / f'{faction}_FACTION_KIT.md'
@@ -132,11 +149,20 @@ def main() -> int:
         for fam in set(re.findall(r'\*\*Weapon:\*\*\s*`([a-z_]+)`', doc)):
             if weapons and fam not in weapons:
                 bad_weapons.append(f'{faction}/{fam}: not in canon §3.5')
+        # species / body class: what the register permits must be stated in the doc, so a faction's
+        # species cannot silently drift (the "human in scrap" defect, 2026-11-24)
+        classes = register.get(faction, '')
+        for word in re.findall(r'[a-z]+', classes):
+            if word in ('whole', 'roster', 'heavies', 'and'):
+                continue
+            if word not in doc.lower():
+                species_miss.append(f'{faction}: register permits "{word}" — not stated in {kit.name}')
 
     check('unit cards exist', missing_cards, f'{len(missing_cards)} missing')
     check('faction hexes present in kit docs', palette_misses, f'{len(palette_misses)} absent')
     check('silhouette ideas unique per faction', dup_sil, f'{len(dup_sil)} collisions')
     check('weapon families are canonical', bad_weapons, f'{len(bad_weapons)} unknown')
+    check('species/body class stated per faction', species_miss, f'{len(species_miss)} missing')
 
     # 3 legacy keys anywhere in game-design. The canon is the register, and a retirement note is allowed
     # to name the key it retires — so skip the canon, and skip any line that says retired/legacy.
