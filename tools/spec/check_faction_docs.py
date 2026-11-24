@@ -134,6 +134,7 @@ def main() -> int:
     fac_cfg = REPO / 'configs' / 'factions'
     missing_cards, palette_misses, dup_sil, bad_weapons, species_miss = [], [], [], [], []
     salvage_fails = []
+    size_fails = []
     for cfg in sorted(unit_cfg.glob('*.json')):
         faction = cfg.stem
         kit = gd / 'factions' / f'{faction}_FACTION_KIT.md'
@@ -161,7 +162,29 @@ def main() -> int:
         for fam in set(re.findall(r'\*\*Weapon:\*\*\s*`([a-z_]+)`', doc)):
             if weapons and fam not in weapons:
                 bad_weapons.append(f'{faction}/{fam}: not in canon §3.5')
-        # salvage law (FACTIONS L5, canon 3.6): every card names a foreign part it stole, and the source
+        # size law (FACTIONS L5, Wreckstorm): rank is mass, and the boss is the largest unit in the
+        # faction. Parse per card block, not with a cross-card regex (that paired the wrong lines).
+        blocks = re.split(r'^### ', doc, flags=re.M)[1:]
+        heights, bosses_in = {}, []
+        for b in blocks:
+            m = re.match(r'`([a-z_]+)`', b)
+            if not m:
+                continue
+            unit = m.group(1)
+            h = re.search(r'- \*\*Scale[^:]*:\*\* ([0-9.]+) m', b)
+            if h:
+                heights[unit] = float(h.group(1))
+            if 'BOSS' in b.splitlines()[0]:
+                bosses_in.append(unit)
+        unit_blocks = [b for b in blocks if re.match(r'`[a-z_]+`', b)]
+        if heights:
+            if len(heights) != len(unit_blocks):
+                size_fails.append(f'{faction}: {len(heights)} Scale lines for {len(unit_blocks)} unit cards')
+            top = max(heights.values())
+            for b in bosses_in:
+                if heights.get(b, 0) < top:
+                    size_fails.append(f'{faction}: boss `{b}` is {heights.get(b)} m, not the largest '
+                                      f'(max {top} m)')
         # faction is identifiable. Only Wreckstorm carries the law today, but the check is general.
         lines = re.findall(r'- \*\*Salvage[^\n]*', doc)
         if lines or faction == 'wreckstorm_clans':
@@ -188,6 +211,7 @@ def main() -> int:
     check('weapon families are canonical', bad_weapons, f'{len(bad_weapons)} unknown')
     check('species/body class stated per faction', species_miss, f'{len(species_miss)} missing')
     check('salvage law honoured (foreign part named)', salvage_fails, f'{len(salvage_fails)} issues')
+    check('size law honoured (boss is largest)', size_fails, f'{len(size_fails)} issues')
 
     # 3 legacy keys anywhere in game-design. The canon is the register, and a retirement note is allowed
     # to name the key it retires — so skip the canon, and skip any line that says retired/legacy.
