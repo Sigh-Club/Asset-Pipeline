@@ -126,6 +126,28 @@ tools/blender_run.sh --job render -- -b -P tools/blender/render_review.py -- \
 Record which units produce a mesh that *reads* as the card and which do not. That is the measurement the
 shape stage has never had per unit.
 
+## 3b. Environment batch — first window tomorrow if quota allows (9 gens, prompts ready)
+
+The board art is the **borrowed** part of the project: 904 props from the reference corpus, **1** ground
+tile, 6 authored parcels against 172. Under the IP rule that is a Track A gap. 25 environment prompts are
+already written in `output/gemini/_prompts/env_*.txt`.
+
+**Stage 1 (do this before more units):** 9 seamless ground materials, one per biome — it unblocks every
+biome at once and feeds the PBR library directly with no 3D step.
+
+```bash
+for b in hive_underhive forge_manufactorum death_catachan desert_tallarn ice_valhallan \
+         waste_ash agri_crop shrine_processional daemon_warp_scar; do
+  tools/review/gemini_ask.py --prompt "$(cat output/gemini/_prompts/env_ground_$b.txt)" \
+    --save-images "output/gemini/env_ground_$b" --max-wait 300 --stable-s 8
+done
+```
+Gate: `seam_score` from `derive_maps.py` plus a 2x2 tiled preview — a seam that only appears when tiled is
+the failure mode. Then Stage 2 = 9 vistas, Stage 3 = 7 faction cover sets (the 0.64/0.96/1.6 m ladder in
+each faction's language), then decals, modular kits, prop families, board targets. Full staging, counts and
+the per-asset-class rule that **environment sheets do not go through `sheet_to_mesh`**:
+`output/gemini/_RENDER_QUEUE.md` § Environment.
+
 ## 4. Then the faction batches, one per window
 
 Cinderborn (11, needs the ledger field on its cards first) → Concord (8) → Bloom (8) → Revenants (7,
@@ -1058,7 +1080,10 @@ Legend: **WORKS** = verified on this box · **PARTIAL** = some of it runs, the r
 | unmapped sheets (utility mechs, biomech) | **DECIDE** | assign to Directorate logistics / Forge+Hive props, or discard |
 | DoW2 reference corpus | **WORKS** | 45 units live, 542 actions, scorecard 82–95 % (Track B) |
 | sprite tier (8-dir atlases) | **WORKS (legacy)** | superseded for 3D; still shipped for some screens |
-| environment kit | **PARTIAL** | 904 props; 1 ground tile; 6 authored parcels vs XCOM's 172 |
+| environment kit | **PARTIAL** | 904 props — **all borrowed** from the reference corpus; 1 ground tile; 6 authored parcels vs 172 |
+| environment art generation (own art) | **QUEUED** | 25 prompts written (`env_ground_*`, `env_vista_*`, `env_cover_*`); staged plan in the render queue; 65 gens across ~6 windows |
+| biome kits (ground, structure, cover, dressing, decals, vista) | **NOT STARTED** | specified in `WORLDS_AND_BIOMES_KIT.md`; no own-art kit exists yet |
+| faction dressing layer for maps | **SPECIFIED, NOT BUILT** | `TODO.md` §1c in the game repo + `BOARD_GRAMMAR.md`; needs `faction_provenance` on the 904 props |
 | prefab programme (P0–P7) | **NOT STARTED** | researched, `PREFAB_PIPELINE.md`; P0 material spine first |
 | board / plot generator | **WORKS** | 7 plot types, cover within 2 %, 0 sealed pockets |
 | roster balance rows for new units | **DECIDE** | deliberately unset: Concord chassis/drones/choir, Wreckstorm beasts |
