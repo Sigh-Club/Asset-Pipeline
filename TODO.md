@@ -39,7 +39,23 @@ evidence for that claim is A0.1, and it is the single most important correction 
 | **sheet → master mesh** | **works** | `tools/sheet_to_mesh.sh`: line-infantry sheet → 163 492 verts, watertight, 158.6 s; reads as the unit |
 | **review render** | **protocolised** | `tools/blender/render_review.py` + `docs/RENDER_PROTOCOL.md`: 4 views in 1.0 s; no bespoke preview scripts |
 
-**Art generation — state 2026-11-24, paused on quota.** Sheets live in
+**Art generation — ACCESS LOST, 2026-11-24 (was a quota pause; the vendor terminated early).**
+The vendor that supplied Gemini image access ended it after ~11 months of an 18-month term. **There is now no
+image generation at all**, and the 8 GB card cannot run a local model at this quality. Everything below still
+works: the 54 sheets we already have, the 70 unit cards, the laws, the gate, and the whole 3D/render pipeline.
+The programme is now **pipeline-first**: finish what the existing sheets can produce, and treat new generation
+as an unblocked-by-us problem to solve later.
+
+**What is unaffected (do not stall on the vendor):** sheet → master mesh (running for all 25 units now), review
+renders, UV/decimate/rig/LOD/assembly, the AAA-PC route, bakes, the vision gate, the docs and their 9/9 gate,
+the PBR material library (`assets/materials/grimdark_scifi` + `derive_maps.py` derive their own maps — no
+generation), the parametric prop builder, the DoW2 reference corpus, the board/plot generator.
+
+**What the loss actually costs:** no *new* unit sheets beyond the 54 we own; the environment batch (9 ground
+materials, 9 vistas, 7 cover sets) is paused with prompts written and ready; the 45 units with no sheet stay
+spec-only cards until access returns.
+
+**Original note, kept for the record:** Sheets live in
 `~/Downloads/gemini/HQ IOA/`, foldered by faction, named `<faction>__<unit>__<nn>.png`, manifest in
 `_rename_manifest.json`. Measured coverage: Iron Directorate 23 sheets (8 of 10 units), Wreckstorm 31
 (12 of 12), Concord 9, Cinderborn 1, Bloom 1, Revenants 1, Corsairs 1, plus 12 unmapped utility/biomech
@@ -70,8 +86,9 @@ the only review entry point: protocol, verified environment traps and measured c
 
 # START HERE — tomorrow's session, in order
 
-Steps 1 and 3 need **no Gemini at all** — the backlog review and the mesh chain both run today. Step 2 needs
-six generations and must wait for the quota window to reset; steps 4–5 follow the windows.
+Nothing in steps 1, 3 and 3a needs image generation — they are the whole job now. Step 2 (six Iron Directorate
+sheets) and step 3b (the environment batch) are **paused until access is restored or replaced**; their prompts
+are written and waiting.
 
 **First command of the session** (proves the docs still agree before anything is built):
 
@@ -126,7 +143,21 @@ tools/blender_run.sh --job render -- -b -P tools/blender/render_review.py -- \
 Record which units produce a mesh that *reads* as the card and which do not. That is the measurement the
 shape stage has never had per unit.
 
-## 3b. Environment batch — first window tomorrow if quota allows (9 gens, prompts ready)
+## 3a. Weapon / kit completeness pass — do this before any new faction batch
+
+The Discord showcase described every sheet as carrying weapons. It was an overclaim: **Chrono Revenants'
+`sepulchre_warden` sheet shows four clean views with no gauss rod at all**, and the card specifies one. Most
+other OCR flags are weapons drawn but unlabelled.
+
+1. Eye-check the flagged list in `output/gemini/_WEAPON_AUDIT.md` — contact sheet per faction, one read each.
+2. Re-run the confirmed-absent sheets with the weapon named in the prompt. **Chrono Revenants first** — it is
+   the faction currently showcased with no weapon.
+3. Drawn-but-unlabelled sheets are acceptable for now: the 3D stage reads the drawing, not the text.
+
+**Rule now binding (`ASSET_CANON.md` §3.7a):** every unit sheet shows and labels the card's weapon, in the
+views where the card says it is carried. An unarmed render becomes an unarmed mesh, and the mesh is what ships.
+
+## 3b. Environment batch — PAUSED (no image access; 9 gens of prompts ready and waiting)
 
 The board art is the **borrowed** part of the project: 904 props from the reference corpus, **1** ground
 tile, 6 authored parcels against 172. Under the IP rule that is a Track A gap. 25 environment prompts are
@@ -1076,7 +1107,8 @@ Legend: **WORKS** = verified on this box · **PARTIAL** = some of it runs, the r
 | generated art: Wreckstorm | **WORKS** | 12 of 12 units incl. beasts and warbeast |
 | generated art: Cinderborn / Bloom / Revenants / Corsairs | **PARTIAL** | 1 unit each of 11 / 9 / 8 / 8 |
 | generated art: Concord | **PARTIAL** | chassis + drones + tiers; 8 planned units unrendered |
-| generation quota | **BLOCKED** | Gemini image limit; windows reset ~5 h |
+| image generation access | **LOST** | vendor ended an 18-month term after ~11 months; no local fallback at this quality on 8 GB. 54 sheets + 70 cards survive; prompts for the next batches are written and waiting |
+| master meshes from existing sheets | **RUNNING** | `tools/batch_sheets_to_mesh.sh` over 25 units; log `output/sheets/batch.log` |
 | unmapped sheets (utility mechs, biomech) | **DECIDE** | assign to Directorate logistics / Forge+Hive props, or discard |
 | DoW2 reference corpus | **WORKS** | 45 units live, 542 actions, scorecard 82–95 % (Track B) |
 | sprite tier (8-dir atlases) | **WORKS (legacy)** | superseded for 3D; still shipped for some screens |
