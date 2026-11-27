@@ -36,6 +36,7 @@ planning figures: a job that "should be quick" is not.
 | Capability | Node / tool | Measured | Usable for |
 |---|---|---|---|
 | Text→image, SD 1.5 512² | `KSampler` (euler) | **12.5 s/step** → 8 steps ≈ 1.7 min | fast drafts, palette studies |
+| *the same on the workstation GPU* | *see §2b* | ***6.0 s total*** | *anything a human will look at* |
 | Text→image, SDXL 512² | SDXL-turbo | ~24 s/step | drafts |
 | Text→image, SDXL 1024² | SDXL-turbo 4 steps | **61.8 s/step** → 4 steps ≈ 4.1 min | final concepts |
 | Text→image, SDXL 1024² 25 steps | SDXL base | ~62 s/step → **~26 min** | overnight batch only |
@@ -48,6 +49,58 @@ planning figures: a job that "should be quick" is not.
 Real measured example (documented for calibration): a 1024² SDXL-turbo, 6-step,
 text-heavy prompt completed in **311 s** and produced a coherent night-street scene
 with *illegible* signage. That is the honest quality bar at this hardware level.
+
+## 2b. Tier 2 — the workstation GPU (use this for interactive work)
+
+The agent workstation (`Sighnet`, Ryzen 5700X3D, **RTX 3070 Ti 8 GB**, Blender 5.1)
+runs the same ComfyUI stack with CUDA. This is the tier for anything where a human or
+agent is waiting on the screen; Longman is for unattended batch.
+
+**Wired and measured 2026-11-27:**
+
+| Item | Value |
+|---|---|
+| Service | `systemctl --user {start,stop,status} comfyui` (unit at `~/.config/systemd/user/comfyui.service`, auto-restart) |
+| URL | `http://127.0.0.1:8188` (loopback only) |
+| Install | `/home/talzanar/ComfyUI` (0.38.0), venv with torch 2.11.0+cu130 |
+| Models | SD 1.5, SDXL base, SDXL-turbo (copied from Longman), `RealESRGAN_x4plus` |
+| Nodes | `VTracerImageToSVG` + `SaveSVGNode`, `ImageUpscaleWithModel`, Trellis2 (see §2c) |
+| CLI tools | `~/.venvs/asset-tools` — `rembg`, `vtracer` (kept out of the ComfyUI venv on purpose) |
+| Benchmarks | `~/bench_ws.py`, `~/upscale_ws.py` |
+
+### Measured: workstation GPU vs Longman CPU
+
+| Job | Longman (CPU) | Workstation (3070 Ti) | Speed-up |
+|---|---|---|---|
+| SD 1.5 512², 8 steps | 100 s | **6.0 s** | 17× |
+| SDXL-turbo 1024², 4 steps | 247 s | **7.5 s** | 33× |
+| SDXL base 1024², 20 steps | ~26 min | **15.1 s** | ~100× |
+| RealESRGAN ×4 (256²→1024²) | 16 s | **2.0 s** | 8× |
+
+Quality difference is not just speed: the 20-step SDXL base render from the GPU is
+crisp enough to use directly as a modelling reference, where the CPU turbo render is
+soft and text-illegible. **Use the GPU tier for anything that will be looked at.**
+
+8 GB VRAM is the ceiling: SDXL fp16 fits comfortably; FLUX fp8 needs offloading;
+Qwen-Image-Edit (20B) needs a quantised GGUF. Longman's 24 GB RAM cannot compensate
+for VRAM — it only helps with model loading.
+
+## 2c. TRELLIS 2 (image→3D) — installed, not yet usable
+
+`custom_nodes/ComfyUI-Trellis2` is present and now **imports** (8 nodes register) after
+installing `trimesh` and `pymeshlab`. Two blockers remain, both recorded rather than
+worked around:
+
+1. **No models downloaded.** Needs `facebook/dinov3-vitl16-pretrain-lvd1689m` cloned to
+   `ComfyUI/models/facebook/…` plus the TRELLIS weights.
+2. **Prebuilt CUDA wheels do not match this Python.** The repo ships
+   `wheels/Linux/Torch2110/*-cp313-*` but the ComfyUI venv is **Python 3.14** — pip
+   cannot install them, so the mesh/rasterisation ops (`cumesh`, `nvdiffrast`,
+   `nvdiffrec_render`, `flex_gemm`, `o_voxel`) are unverified.
+
+The clean fix is a dedicated **Python 3.13** venv with torch 2.11 + those wheels, run
+as a second ComfyUI instance on another port. That is a separate session's work; do
+not assume TRELLIS output exists until a mesh has been exported and inspected.
 
 ## 3. Models installed
 
