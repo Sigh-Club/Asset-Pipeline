@@ -85,22 +85,104 @@ soft and text-illegible. **Use the GPU tier for anything that will be looked at.
 Qwen-Image-Edit (20B) needs a quantised GGUF. Longman's 24 GB RAM cannot compensate
 for VRAM — it only helps with model loading.
 
-## 2c. TRELLIS 2 (image→3D) — installed, not yet usable
+## 2c. TRELLIS 2 (image→3D) — installed and running, OOM on 8 GB VRAM
 
-`custom_nodes/ComfyUI-Trellis2` is present and now **imports** (8 nodes register) after
-installing `trimesh` and `pymeshlab`. Two blockers remain, both recorded rather than
-worked around:
+Fully installed on a **dedicated Python 3.13 environment** (`~/venvs/comfy313`,
+torch 2.11.0+cu130) with its own ComfyUI instance on **port 8189**
+(`comfyui-trellis.service`). **88 Trellis nodes register** and the whole pipeline
+loads: models, dinov3 conditioning, sparse/shape generators, voxel decode, quad
+remesh, export.
 
-1. **No models downloaded.** Needs `facebook/dinov3-vitl16-pretrain-lvd1689m` cloned to
-   `ComfyUI/models/facebook/…` plus the TRELLIS weights.
-2. **Prebuilt CUDA wheels do not match this Python.** The repo ships
-   `wheels/Linux/Torch2110/*-cp313-*` but the ComfyUI venv is **Python 3.14** — pip
-   cannot install them, so the mesh/rasterisation ops (`cumesh`, `nvdiffrast`,
-   `nvdiffrec_render`, `flex_gemm`, `o_voxel`) are unverified.
+**Models present (24 GB total):** `microsoft/TRELLIS.2-4B` (16 GB),
+`visualbruno/TRELLIS.2-4B-FP8` (7.6 GB), `facebook/dinov3-vitl16-pretrain-lvd1689m`
+(632 MB, pulled from the ungated `visualbruno` mirror — no HF token needed).
 
-The clean fix is a dedicated **Python 3.13** venv with torch 2.11 + those wheels, run
-as a second ComfyUI instance on another port. That is a separate session's work; do
-not assume TRELLIS output exists until a mesh has been exported and inspected.
+**What was needed to get it to load** (all recorded because none of it is documented
+upstream): the repo's Linux wheels are `cp313` only, so a Python 3.13 venv was built
+with `uv`; `pymeshlab` ≥2025 no longer ships the `meshlib` module the node imports —
+installing the standalone `meshlib` package fixes it; `o_voxel` needs `plyfile`,
+`zstandard`, `opencv-python-headless`, `easydict`; wheels must be installed with
+`--no-deps` or pip rebuilds `cumesh` from source against the wrong CUDA.
+
+**The blocker: VRAM.** Every run fails at `Trellis2DecodeLatents` with
+`Allocation ... 5.57 GiB allocated, 833 MiB requested` against a 7.67 GiB device
+limit. Reproduced with the FP8 model, `low_vram`, tiled decoder, decode resolution
+256/512, the other ComfyUI instance stopped, and 6.2 GiB free. The 4B decoder simply
+wants ~6.5 GiB peak; an 8 GB card with a desktop session cannot supply it.
+
+**So:** TRELLIS 2 is ready and waiting on a 12 GB+ card, or on a run where the
+desktop yields (Chrome closed, no compositor load). Do not plan 3D work around it
+until a mesh has actually been exported and inspected.
+
+**Helper built for it:** `~/bin/ui2api_defaults.py` converts a ComfyUI *UI* workflow
+into API format using `object_info` defaults (the positional-widget conversion in the
+older `ui2api.py` misaligns on seed controls). Needed to drive example workflows
+headlessly.
+
+## 2d. GPU job queue with an idle gate (renders only when the GPU is free)
+
+The workstation GPU is shared with the owner's gaming. Renders must therefore wait
+rather than compete. `~/bin/gpu-queue.py` (systemd user unit `gpu-queue.service`,
+HTTP on **:8190**) is that gate:
+
+- **Submit** `POST /job` with a JSON body; the job is spooled, not started.
+- **Gate**: a job starts only when the GPU is effectively idle — no compute process
+  outside the allowlist, GPU utilisation not sustained above 60 %, VRAM under
+  6500 MiB. **Chrome is deliberately allowlisted** so video can play during renders;
+  so are the desktop shell, Discord, VS Code and terminals.
+- **Hold**: anything else (a game, another CUDA job, a training run) leaves the job
+  `pending` — nothing is dropped and nothing stutters.
+- **Execute**: `type: comfy` posts a graph to a ComfyUI instance; `type: shell` runs
+  any command (Blender `--background`, a TRELLIS script, a Python tool).
+- **Review copy**: finished files are copied to
+  `~/Pictures/Renders/gpu-queue/<job-id>/` automatically.
+
+```bash
+# submit a Blender background render
+curl -s -X POST localhost:8190/job -d '{"type":"shell",
+  "cmd":["blender","-b","unit.blend","-o","//out/frame_","-f","1"],"timeout":3600}'
+# watch the gate and the queue
+curl -s localhost:8190/status
+curl -s localhost:8190/job/<id>
+```
+
+Config: `~/.config/gpu-queue/config.json` (allowlist, thresholds, review path,
+optional rsync archive target). Behaviour is logged to the unit's journal.
+
+**Verified 2026-11-27**: a 20-step SDXL job ran through the queue in 16.9 s and
+landed in the review folder; a second job submitted while a CUDA stress load held
+the GPU stayed `pending` with reason `gpu util 100% sustained`, then executed when
+the load ended.
+
+## 2e. Review folder — ~/Pictures/Renders
+
+Renders are mirrored to the workstation for human review, one folder per source:
+
+| Path | Contents |
+|---|---|
+| `~/Pictures/Renders/longman/` | everything in CT 101 `/opt/comfyui/output` |
+| `~/Pictures/Renders/workstation/` | everything in `~/ComfyUI/output` |
+| `~/Pictures/Renders/gpu-queue/<job-id>/` | per-job output from the GPU queue |
+
+Maintained by `~/bin/pull-renders.sh` on a 5-minute systemd user timer
+(`pull-renders.timer`). It is **non-destructive**: an existing file is never
+overwritten — a re-render of the same name lands as `name.1.png` — and files are
+compared by content before being skipped. Log: `~/.local/state/pull-renders.log`.
+
+## 2e. Review folder — ~/Pictures/Renders
+
+Renders are mirrored to the workstation for human review, one folder per source:
+
+| Path | Contents |
+|---|---|
+| `~/Pictures/Renders/longman/` | everything in CT 101 `/opt/comfyui/output` |
+| `~/Pictures/Renders/workstation/` | everything in `~/ComfyUI/output` |
+| `~/Pictures/Renders/gpu-queue/<job-id>/` | per-job output from the GPU queue |
+
+Maintained by `~/bin/pull-renders.sh` on a 5-minute systemd user timer
+(`pull-renders.timer`). It is **non-destructive**: an existing file is never
+overwritten — a re-render of the same name lands as `name.1.png` — and files are
+compared by content before being skipped. Log: `~/.local/state/pull-renders.log`.
 
 ## 3. Models installed
 
