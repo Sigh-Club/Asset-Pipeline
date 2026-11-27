@@ -169,21 +169,6 @@ Maintained by `~/bin/pull-renders.sh` on a 5-minute systemd user timer
 overwritten — a re-render of the same name lands as `name.1.png` — and files are
 compared by content before being skipped. Log: `~/.local/state/pull-renders.log`.
 
-## 2e. Review folder — ~/Pictures/Renders
-
-Renders are mirrored to the workstation for human review, one folder per source:
-
-| Path | Contents |
-|---|---|
-| `~/Pictures/Renders/longman/` | everything in CT 101 `/opt/comfyui/output` |
-| `~/Pictures/Renders/workstation/` | everything in `~/ComfyUI/output` |
-| `~/Pictures/Renders/gpu-queue/<job-id>/` | per-job output from the GPU queue |
-
-Maintained by `~/bin/pull-renders.sh` on a 5-minute systemd user timer
-(`pull-renders.timer`). It is **non-destructive**: an existing file is never
-overwritten — a re-render of the same name lands as `name.1.png` — and files are
-compared by content before being skipped. Log: `~/.local/state/pull-renders.log`.
-
 ## 3. Models installed
 
 | File | Size | Licence | Note |
