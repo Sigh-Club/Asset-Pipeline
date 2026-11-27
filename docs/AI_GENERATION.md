@@ -1,5 +1,10 @@
 # AI Generation Workflow
 
+> **Updated 2026-11-27.** A local generation service now exists on Longman
+> (CPU-only ComfyUI, 192.168.1.213): concepts, turnarounds, albedo, upscales and
+> vector traces, free and reproducible. Access, measured timings and hard limits:
+> **`docs/GENERATION_SERVICE.md`** — read it before asking for generated art.
+>
 > **Updated 2026-11-09.** This document originally described a "scripts only, no
 > image models" policy. That is no longer the workflow: image models now supply
 > concept art, orthographic turnarounds and tileable albedo, and image-to-3D
@@ -10,11 +15,12 @@
 
 | Stage | AI allowed? | Output |
 |---|---|---|
-| Concept art, faction/unit exploration | yes (Gemini) | PNG concepts, reviewed by a human/agent |
-| Orthographic turnaround for 3D reconstruction | yes (Gemini) | front/left/right/back PNGs |
+| Concept art, faction/unit exploration | yes (Gemini or the Longman service) | PNG concepts, reviewed by a human/agent |
+| Orthographic turnaround for 3D reconstruction | yes (Gemini or the Longman service) | front/left/right/back PNGs |
 | Base mesh geometry | yes (img23d: Hunyuan3D / TripoSR) | dense GLB/OBJ — *not* game-ready |
 | Unwrapping, retopo, UV, rig, clips, LOD, export | no | deterministic Blender scripts |
-| Tileable material albedo | yes (Gemini) | albedo only; normal/roughness/metallic are derived locally |
+| Tileable material albedo | yes (Gemini or the Longman service) | albedo only; normal/roughness/metallic are derived locally |
+| Upscale / vectorise / matte an existing image | yes (Longman service, local) | x4 upscale, SVG trace; matting needs the GPU |
 | PBR bakes, material library | no | Blender |
 | Final decision (does it look right?) | no | rendered PNG + in-engine footage, judged visually |
 
@@ -140,6 +146,8 @@ GLM-5.2 will:
 ## Model Information
 
 **Current AI model**: `ollama-cloud/glm-5.2`
-**Hardware**: AMD Ryzen 7 5700X3D, RTX 3070 Ti (8GB VRAM), 32GB RAM
+**Agent workstation**: AMD Ryzen 7 5700X3D, RTX 3070 Ti (8GB VRAM), 32GB RAM
+**Generation server**: Longman (ML350p, E5-2697 v2, 192 GB, no GPU) — CPU-only
+ComfyUI; see `docs/GENERATION_SERVICE.md` for what it can do and how long it takes
 **Role**: Pipeline architect, script writer, config generator, quality analyst, debugger
 **Not used for**: Direct image generation, 3D mesh generation, diffusion-based sprite generation

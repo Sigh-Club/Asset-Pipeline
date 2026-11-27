@@ -1,0 +1,180 @@
+# Local Generation Service — Longman (access, capability, limits)
+
+> **Built and measured 2026-11-26/27.** This is the operational contract for the
+> image-generation box on the ML350p ("Longman"). It exists so any agent working on
+> models, environmentals, UI art or textures can use it correctly without
+> re-deriving what it can and cannot do. Every number below was measured on this
+> hardware, not estimated.
+
+## 1. What it is
+
+A CPU-only ComfyUI instance on a Proxmox container, wired into the asset pipeline as
+the **free, local, reproducible** generator — concepts, orthographic turnarounds,
+tileable albedo, mattes, upscales and vector traces.
+
+| Item | Value |
+|---|---|
+| Container | CT 101 `comfyui` on PVE host `pve` (ML350p Gen8) |
+| Address | **192.168.1.213** — web UI `http://192.168.1.213:8188` |
+| SSH | `ssh comfyui` (alias in `~/.ssh/config`; root, key-only) |
+| Service | `comfyui.service` (systemd, `User=comfy`, `Restart=on-failure`, `Nice=10`, `CPUWeight=50`) |
+| Compute | 12 vCPU of an E5-2697 v2, 24 GB RAM, **no GPU** (`--cpu`), torch 2.15.0+cpu |
+| Install root | `/opt/comfyui/app` (ComfyUI 0.46.0), venv `/opt/comfyui/venv` |
+| Models | `/opt/comfyui/models` (separate mount — repointing storage does not touch the install) |
+| Outputs | `/opt/comfyui/output` (PNG), `/opt/comfyui/input` (source images for img2img) |
+| Scripts | `/opt/comfyui/bench.py`, `gen.py`, `test3.py` (upscale), `test4.py` (matte), `fetch-models.sh` |
+| CLI tools | `vtracer` (vectorise), `rembg` (matte, `rembg i in.png out.png`), both in `/opt/comfyui/venv/bin` |
+| Priority | `Nice=10` + `CPUWeight=50` so the PZ server and SighNet always win contention |
+
+**Nothing in SighNet depends on this box.** If CT 101 dies, no public service breaks.
+
+## 2. Capability, with measured timings
+
+All timings are wall-clock on this CPU, warm cache, 12 threads. Treat them as
+planning figures: a job that "should be quick" is not.
+
+| Capability | Node / tool | Measured | Usable for |
+|---|---|---|---|
+| Text→image, SD 1.5 512² | `KSampler` (euler) | **12.5 s/step** → 8 steps ≈ 1.7 min | fast drafts, palette studies |
+| Text→image, SDXL 512² | SDXL-turbo | ~24 s/step | drafts |
+| Text→image, SDXL 1024² | SDXL-turbo 4 steps | **61.8 s/step** → 4 steps ≈ 4.1 min | final concepts |
+| Text→image, SDXL 1024² 25 steps | SDXL base | ~62 s/step → **~26 min** | overnight batch only |
+| Upscale ×4 | `UpscaleModelLoader` + `ImageUpscaleWithModel` (`RealESRGAN_x4plus`) | **16 s for 256²→1024²**; a 1024²→4096² is ≈16× that (~4 min) | asset upscaling |
+| Raster→vector SVG | `VTracerImageToSVG` + `SaveSVGNode` | **8.4 s for 1024²** | logos, icons, flat art, decals |
+| Background matte (salient object) | `rembg` CLI (`u2net`) | **37 s for 512², 68 s for 1024²** | product/character cutouts |
+| Background matte (high quality) | `BiRefNetRMBG` node | **not viable on CPU** — see §5 | GPU-era only |
+| img2img / inpaint | built-in `VAEEncode` + `KSampler(denoise<1)` | ~same cost as txt2img at that size | variations, fixes |
+
+Real measured example (documented for calibration): a 1024² SDXL-turbo, 6-step,
+text-heavy prompt completed in **311 s** and produced a coherent night-street scene
+with *illegible* signage. That is the honest quality bar at this hardware level.
+
+## 3. Models installed
+
+| File | Size | Licence | Note |
+|---|---|---|---|
+| `v1-5-pruned-emaonly.safetensors` | 4.0 GB | CreativeML OpenRAIL-M | fastest drafts |
+| `sd_xl_base_1.0.safetensors` | 6.5 GB | OpenRAIL++ | quality stills |
+| `sd_xl_turbo_1.0_fp16.safetensors` | 6.5 GB | OpenRAIL++ (non-commercial terms apply to turbo) | 1–4 step generation |
+| `RealESRGAN_x4plus.pth` | 64 MB | BSD-3 | upscaling |
+| `BiRefNet-general` / `BiRefNet_lite` | 845 MB / 177 MB | MIT | matting (GPU-class workload) |
+
+Disk headroom is the binding constraint: **~8 GB free on the models mount, ~9 GB on
+the container root**. Adding FLUX (≈12 GB fp8) needs the extra SSD or a model cull.
+
+## 4. How to use it
+
+### 4.1 Human / GUI
+Open `http://192.168.1.213:8188` on the LAN. The default workflow loads SDXL-turbo;
+set steps 1–4, cfg 1.0.
+
+### 4.2 Agent / API (the supported path)
+
+Queue a graph on `POST /prompt`, poll `GET /history/<id>`, read files from
+`/opt/comfyui/output` (or `GET /view?filename=…`). Minimal txt2img graph:
+
+```python
+graph = {
+  "1": {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": "sd_xl_turbo_1.0_fp16.safetensors"}},
+  "2": {"class_type": "CLIPTextEncode", "inputs": {"text": PROMPT, "clip": ["1", 1]}},
+  "3": {"class_type": "CLIPTextEncode", "inputs": {"text": NEGATIVE, "clip": ["1", 1]}},
+  "4": {"class_type": "EmptyLatentImage", "inputs": {"width": 1024, "height": 1024, "batch_size": 1}},
+  "5": {"class_type": "KSampler", "inputs": {"seed": SEED, "steps": 4, "cfg": 1.0,
+        "sampler_name": "euler", "scheduler": "normal", "denoise": 1.0,
+        "model": ["1", 0], "positive": ["2", 0], "negative": ["3", 0], "latent_image": ["4", 0]}},
+  "6": {"class_type": "VAEDecode", "inputs": {"samples": ["5", 0], "vae": ["1", 2]}},
+  "7": {"class_type": "SaveImage", "inputs": {"filename_prefix": "asset", "images": ["6", 0]}},
+}
+```
+
+Working reference implementations on the box: `/opt/comfyui/bench.py` (timing),
+`/opt/comfyui/gen.py` (prompt→image), `/opt/comfyui/test3.py` (upscale),
+`/opt/comfyui/test4.py` (matte). Copy those rather than writing new clients.
+
+**Always set a seed** and record it in the asset report — reproducibility is the
+reason to use this box instead of a hosted model.
+
+### 4.3 Recommended settings per job
+
+| Job | Model | Steps | cfg | Sampler |
+|---|---|---|---|---|
+| Concept draft | SD 1.5 | 8 | 7.0 | euler |
+| Concept final | SDXL-turbo | 4 | 1.0 | euler |
+| Turnaround views | SDXL-turbo | 4 | 1.0 | euler, fixed seed per view |
+| Tileable albedo | SD 1.5 | 8–12 | 7.0 | euler (then Blender for PBR) |
+| Upscale | RealESRGAN x4 | — | — | — |
+| Vectorise | VTracer | — | — | `filter_speckle 8`, `color_precision 5` |
+
+## 5. Limits — read before planning work
+
+1. **No GPU.** Everything is fp32 CPU on an Ivy Bridge-EP Xeon with **AVX but no
+   AVX2 and no FMA** (`lscpu` verified). Peak measured throughput is ~197 GFLOP/s;
+   that ceiling is why SDXL 1024² costs a minute per step.
+2. **No native fp16 math.** `--force-fp16` does not speed anything up; keep fp32.
+3. **The OpenVINO 2× shortcut is unavailable** — OpenVINO ≥2026.0 requires AVX2.
+   `torch.compile` (`--fast`) is a no-op on this CPU (measured identical timing).
+4. **Text in images is unreliable.** SD1.5/SDXL cannot spell. Do not ask for
+   lettering; render text in Blender/engine instead, or accept gibberish.
+5. **Matting: use `rembg`, not BiRefNet, on CPU.** Measured — `rembg` (u2net)
+   completes a 512² cutout in **37 s** and a 1024² in **68 s**; the `BiRefNetRMBG`
+   node exceeded **20 minutes at 256²** and 30 minutes at 1024² (runs at 1.0 core).
+   BiRefNet is installed and correct, but it is a GPU workload — leave it disabled
+   until a card is bound in. Note that u2net is a *salient object* model: on a
+   landscape it removes the sky and keeps the ground, which is often not what an
+   asset cutout needs. For deliberate "keep this subject" masks, mask in Blender or
+   wait for the GPU. `rembg` prints harmless `pthread_setaffinity_np` warnings in
+   this container — ignore them, the output is correct.
+6. **The queue is serial.** One job at a time, no batching parallelism. Plan
+   multi-asset runs as overnight jobs and queue them in one client.
+7. **Do not `POST /interrupt` mid-job.** It leaves the executor wedged and later
+   jobs hang (observed twice, cost ~40 min). Instead: `systemctl restart comfyui`.
+8. **Disk is tight** — ~8 GB free on models, ~9 GB on root. Check before pulling a
+   new checkpoint.
+9. **Unprivileged container, root-owned install.** Two permission traps already
+   fixed, do not undo them: `app/user` is a symlink to `/opt/comfyui/user`, and
+   `app/models/RMBG` is a symlink to `/opt/comfyui/models/RMBG`. A fresh
+   `git clone` of a node pack that writes into `app/` needs the same treatment.
+
+## 6. When to use this vs the alternatives
+
+| Need | Use | Why |
+|---|---|---|
+| Many variations of a concept, same seed base | **this box** | free, reproducible, unlimited |
+| Consistent house style across an asset set | **this box + LoRA/ControlNet** | determinism a hosted model cannot give |
+| Tileable albedo for PBR | **this box** | albedo only; normals/roughness derived in Blender |
+| One-off hero concept, needs readable text | hosted model (Gemini) | instruction following + text rendering |
+| Orthographic turnaround for 3D recon | either — verify consistency | hosted is better at exact views |
+| Upscale a sprite sheet | **this box (RealESRGAN)** | local, free, batchable |
+| Vectorise a logo/icon | **this box (VTracer)** | 8 s, MIT, scriptable |
+| Anything in the final shipped asset | **Blender, not here** | see `docs/AI_GENERATION.md` |
+
+The pipeline rule is unchanged: **nothing generated ships unmodified.** This box
+produces source material; Blender is where it becomes a game asset.
+
+## 7. Operations
+
+```bash
+# health
+curl -s http://192.168.1.213:8188/system_stats | head -c 200
+# queue state (running/pending)
+curl -s http://192.168.1.213:8188/queue
+# restart (preferred over /interrupt)
+ssh comfyui "systemctl restart comfyui"
+# logs
+ssh comfyui "journalctl -u comfyui -n 50 --no-pager"
+# what models are actually loaded/available
+curl -s http://192.168.1.213:8188/object_info | python3 -c 'import json,sys;print(sorted(json.load(sys.stdin)))'
+# pull an output to the workstation
+ssh pve "pct pull 101 /opt/comfyui/output/<file> /tmp/<file>"
+```
+
+Resource limits: 12 cores / 24 GB / 8 GB swap, `onboot=1`. GPU passthrough lines
+are pre-written and commented in `/etc/pve/lxc/101.conf` — see the `ml350p-gen8`
+skill §13e for the exact enable sequence.
+
+## 8. Cross-references
+
+- `docs/AI_GENERATION.md` — the role of AI in the pipeline and why Blender owns the final asset.
+- `docs/GEMINI_IMAGE_RESEARCH.md` — hosted-model findings and prompt technique.
+- `docs/IMG23D.md` — image→3D route (Hunyuan3D / TripoSR) that consumes these images.
+- `docs/RENDERING_STANDARDS.md` — what the renders must satisfy downstream.
