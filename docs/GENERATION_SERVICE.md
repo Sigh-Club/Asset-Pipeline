@@ -104,70 +104,46 @@ installing the standalone `meshlib` package fixes it; `o_voxel` needs `plyfile`,
 `zstandard`, `opencv-python-headless`, `easydict`; wheels must be installed with
 `--no-deps` or pip rebuilds `cumesh` from source against the wrong CUDA.
 
-**The blocker: VRAM.** Every run fails at `Trellis2DecodeLatents` with
-`Allocation ... 5.57 GiB allocated, 833 MiB requested` against a 7.67 GiB device
-limit. Reproduced with the FP8 model, `low_vram`, tiled decoder, decode resolution
-256/512, the other ComfyUI instance stopped, and 6.2 GiB free. The 4B decoder simply
-wants ~6.5 GiB peak; an 8 GB card with a desktop session cannot supply it.
+**The blocker: VRAM — diagnosed, with the community research behind it.**
 
-**So:** TRELLIS 2 is ready and waiting on a 12 GB+ card, or on a run where the
-desktop yields (Chrome closed, no compositor load). Do not plan 3D work around it
-until a mesh has actually been exported and inspected.
+Measured fact, proven with a code marker: the failure is at **placing the decoder
+weights on the GPU** (5.57 GiB), not at decode resolution. Changing decode resolution
+to 256, the shape resolution to 512, using FP8 weights, `--lowvram`, `--novram`,
+tiled decode, `expandable_segments`, or stopping the other ComfyUI instance all leave
+the allocation identical. Only fewer bytes of weights, or more free VRAM, can help.
+
+Upstream evidence gathered 2026-11-27:
+
+- **The author's own statement** (issue #6): *"Mesh generation at '1024_cascade' usually
+  only uses less than 8Gb of vram, but with texturing it can reach to 15Gb."* So 8 GB is
+  at the design edge, before any desktop overhead.
+- **Issue #168** — `cudaMallocAsync` (via comfy-aimdo) keeps memory in a separate async
+  pool that `torch.cuda.empty_cache()` cannot release. Our instance reported
+  `cudaMallocAsync` as its allocator, which explains identical failures across attempts.
+  **Applied: `--disable-cuda-malloc` on the 8189 instance.**
+- **Issue #169** — `chunk_size = 65536` is hardcoded in 7 places in
+  `trellis2/models/sc_vaes/sparse_unet_vae.py`; lowering it is the documented fix for
+  OOM in the *texture* stage.
+- **Issue #193** — a GGUF fork exists, [`Aero-Ex/ComfyUI-Trellis2-GGUF`](https://github.com/Aero-Ex/ComfyUI-Trellis2-GGUF)
+  (Q4_K_M/Q5_K_M/Q6_K/Q8_0). A 12 GB user reports it works with
+  `sparse_structure_resolution=32`; anything above 32 OOMs.
+
+**GGUF fork status:** installed alongside (45 `*_GGUF` nodes register), models
+downloaded to `models/Trellis2/` (14 GB), but its dequant path fails at state-dict load
+— `to_qkv.weight` expects 1536 and receives 1632 columns (1536 + 96, i.e. the Q8_0
+block scale bytes are being counted as elements). Reproduced with `gguf` 0.19.0 and
+0.17.1, so it is not a library-version issue. Worth an upstream issue.
+
+**Verdict:** TRELLIS 2 needs roughly **6.5 GiB free** at the decode stage. An 8 GB card
+with a desktop session has ~6.4 GiB. It is short by a few hundred megabytes — the card,
+not the software, is the limit. A 12 GB card removes this entirely; on 8 GB the
+remaining levers are the `chunk_size` reduction and the GGUF fork once its dequant bug
+is resolved.
 
 **Helper built for it:** `~/bin/ui2api_defaults.py` converts a ComfyUI *UI* workflow
 into API format using `object_info` defaults (the positional-widget conversion in the
 older `ui2api.py` misaligns on seed controls). Needed to drive example workflows
 headlessly.
-
-## 2d. GPU job queue with an idle gate (renders only when the GPU is free)
-
-The workstation GPU is shared with the owner's gaming. Renders must therefore wait
-rather than compete. `~/bin/gpu-queue.py` (systemd user unit `gpu-queue.service`,
-HTTP on **:8190**) is that gate:
-
-- **Submit** `POST /job` with a JSON body; the job is spooled, not started.
-- **Gate**: a job starts only when the GPU is effectively idle — no compute process
-  outside the allowlist, GPU utilisation not sustained above 60 %, VRAM under
-  6500 MiB. **Chrome is deliberately allowlisted** so video can play during renders;
-  so are the desktop shell, Discord, VS Code and terminals.
-- **Hold**: anything else (a game, another CUDA job, a training run) leaves the job
-  `pending` — nothing is dropped and nothing stutters.
-- **Execute**: `type: comfy` posts a graph to a ComfyUI instance; `type: shell` runs
-  any command (Blender `--background`, a TRELLIS script, a Python tool).
-- **Review copy**: finished files are copied to
-  `~/Pictures/Renders/gpu-queue/<job-id>/` automatically.
-
-```bash
-# submit a Blender background render
-curl -s -X POST localhost:8190/job -d '{"type":"shell",
-  "cmd":["blender","-b","unit.blend","-o","//out/frame_","-f","1"],"timeout":3600}'
-# watch the gate and the queue
-curl -s localhost:8190/status
-curl -s localhost:8190/job/<id>
-```
-
-Config: `~/.config/gpu-queue/config.json` (allowlist, thresholds, review path,
-optional rsync archive target). Behaviour is logged to the unit's journal.
-
-**Verified 2026-11-27**: a 20-step SDXL job ran through the queue in 16.9 s and
-landed in the review folder; a second job submitted while a CUDA stress load held
-the GPU stayed `pending` with reason `gpu util 100% sustained`, then executed when
-the load ended.
-
-## 2e. Review folder — ~/Pictures/Renders
-
-Renders are mirrored to the workstation for human review, one folder per source:
-
-| Path | Contents |
-|---|---|
-| `~/Pictures/Renders/longman/` | everything in CT 101 `/opt/comfyui/output` |
-| `~/Pictures/Renders/workstation/` | everything in `~/ComfyUI/output` |
-| `~/Pictures/Renders/gpu-queue/<job-id>/` | per-job output from the GPU queue |
-
-Maintained by `~/bin/pull-renders.sh` on a 5-minute systemd user timer
-(`pull-renders.timer`). It is **non-destructive**: an existing file is never
-overwritten — a re-render of the same name lands as `name.1.png` — and files are
-compared by content before being skipped. Log: `~/.local/state/pull-renders.log`.
 
 ## 3. Models installed
 
