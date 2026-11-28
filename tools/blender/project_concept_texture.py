@@ -31,6 +31,51 @@ def load_rgba(path):
     return px
 
 
+def figure_mask(px):
+    """Pixels belonging to the drawn figure (the sheet background is white/near-white)."""
+    rgb = px[..., :3]
+    return ~np.all(rgb > 0.90, axis=-1)
+
+
+def crop_to_figure(px):
+    m = figure_mask(px)
+    if not m.any():
+        return px
+    ys, xs = np.where(m)
+    y0, y1 = ys.min(), ys.max() + 1
+    x0, x1 = xs.min(), xs.max() + 1
+    return px[y0:y1, x0:x1]
+
+
+def bleed_fill(px, iterations=120):
+    """Grow figure colour outward over the background so stray UVs never sample white.
+
+    A box projection always puts some faces outside the drawn silhouette (the rifle,
+    the far side of a limb). Filling the background with the nearest figure colour
+    removes the white patches instead of masking them.
+    """
+    rgb = px[..., :3].copy()
+    mask = figure_mask(px)
+    filled = mask.copy()
+    for _ in range(iterations):
+        if filled.all():
+            break
+        acc = np.zeros_like(rgb)
+        cnt = np.zeros(mask.shape, dtype=np.float32)
+        for dy, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            shifted_rgb = np.roll(np.roll(rgb, dy, axis=0), dx, axis=1)
+            shifted_ok = np.roll(np.roll(filled, dy, axis=0), dx, axis=1)
+            acc += shifted_rgb * shifted_ok[..., None]
+            cnt += shifted_ok
+        grow = (~filled) & (cnt > 0)
+        rgb[grow] = acc[grow] / cnt[grow][:, None]
+        filled |= grow
+    out = px.copy()
+    out[..., :3] = rgb
+    out[..., 3] = 1.0
+    return out
+
+
 def fit(px, tw, th):
     """Nearest-neighbour fit of an RGBA array into tw x th."""
     h, w = px.shape[:2]
@@ -72,7 +117,10 @@ def main():
         if not os.path.exists(path):
             print(f"[atlas] missing {path}, skipping")
             continue
-        px = fit(load_rgba(path), half, half)
+        raw = load_rgba(path)
+        raw = crop_to_figure(raw)          # align to the drawn figure, not the canvas
+        raw = bleed_fill(raw)              # no white background left to sample
+        px = fit(raw, half, half)
         y0 = row * half
         x0 = col * half
         atlas[y0:y0 + half, x0:x0 + half] = px
@@ -123,6 +171,27 @@ def main():
             v = min(max(v, 0.0), 0.999)
             uv[li].uv = ((quad[1] + u) * 0.5, (quad[0] + v) * 0.5)
     print(f"[uv] projected faces: {counts}")
+
+    # the rifle sits outside the drawn silhouette in the sheet, so projection can only
+    # sample trouser colour there. Give the weapon its own metal material.
+    weapon = bpy.data.materials.new("weapon_metal")
+    weapon.use_nodes = True
+    wb = weapon.node_tree.nodes.get("Principled BSDF")
+    wb.inputs["Base Color"].default_value = (0.06, 0.06, 0.07, 1)
+    wb.inputs["Metallic"].default_value = 0.85
+    wb.inputs["Roughness"].default_value = 0.35
+    me.materials.append(weapon)
+    widx = len(me.materials) - 1
+    wz = (0.30, 0.68)
+    n_weapon = 0
+    for poly in me.polygons:
+        c = poly.center
+        z = (c.z - mn.z) / sz
+        y = (c.y - mn.y) / sy
+        if wz[0] < z < wz[1] and y < 0.34 and abs(c.x - (mn.x + mx.x) / 2) < sx * 0.30:
+            poly.material_index = widx
+            n_weapon += 1
+    print(f"[weapon] {n_weapon} faces assigned to weapon_metal")
 
     mat = bpy.data.materials.new("concept_material")
     mat.use_nodes = True
