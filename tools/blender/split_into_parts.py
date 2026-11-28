@@ -45,7 +45,8 @@ PARTS = [
 def main():
     a = args()
     bpy.ops.wm.open_mainfile(filepath=a["blend"])
-    src = [o for o in bpy.context.scene.objects if o.type == 'MESH'][0]
+    src = [o for o in bpy.context.scene.objects
+           if o.type == 'MESH' and not o.name.lower().startswith(("high", "source"))][0]
     me = src.data
 
     mn = Vector((1e9,)*3); mx = Vector((-1e9,)*3)
@@ -65,6 +66,8 @@ def main():
 
     # assign one material slot per part, then split by material in a single operation
     # (separating part-by-part invalidates face indices after each cut)
+    for poly in me.polygons:
+        poly.material_index = 0
     me.materials.clear()
     slot_of = {}
     for name, *_ in PARTS + [("misc", 0, 0, 0, 0)]:

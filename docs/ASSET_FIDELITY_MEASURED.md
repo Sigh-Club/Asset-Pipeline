@@ -92,6 +92,36 @@ The levers that actually move fidelity, in order:
    downscale — not as one remeshed shell.
 4. Hold the texture at 256² and force colour-block design.
 
+## 5b. The corrected pipeline (2026-11-28) — what the industry method requires, and where we stand
+
+Research sources: Polycount `Character` (the industry pipeline reference) and the
+documented spec/gloss PBR workflow. The 2009 method is: **concept → sculpt → RETOPOLOGY →
+UV → bake (normal + AO) → spec/gloss textures → rig → animate**, with modular part
+assemblies as the documented production technique.
+
+| Stage | Industry requirement | Our tool | Measured state |
+|---|---|---|---|
+| Concept | design reference only | 54 existing sheets | done |
+| Sculpt / high-poly | artist sculpt | Hunyuan multiview | works; fused, smooth forms |
+| **Retopology** | **rebuild surface at game res** | `retopo_quad.py` (adaptive voxel rebuild to a tri budget, manifold, normals fixed) | **implemented, but voxel remesh is a stopgap**: at 4,000 tris the forms go lumpy. QuadriFlow is wired in but Blender 5.1 refuses this mesh ("needs to be manifold and consistent normals") even when both hold. Practical budget where voxel holds shape: **~11,000 tris** |
+| UV | measured texel density | box projection from the concept sheet | works |
+| Bake normal + AO | standard | `build_concept_unit.py` | AO 0.8 s, normal 0.3 s at 512² |
+| Textures | **diffuse + specular + gloss + normal** | concept projection (diffuse only) | **half the stack missing** |
+| Parts | modular assembly | `split_into_parts.py` + `rig_parts.py` | 12 parts, rigid weights, 31 clips |
+| Gate | contract | `glb_contract.py` | PASS at 10,136 tris, 35 joints |
+
+**Three gaps remain, in priority order:**
+
+1. **Retopology is not real retopology yet.** Voxel rebuild preserves the silhouette but
+   not edge flow, and it is too coarse below ~8,000 tris. Either raise the unit budget to
+   8–12k (inside the measured DoW2 range, max 16,217) or get QuadriFlow working / hand-retopo
+   the hero parts.
+2. **The material stack is diffuse-only.** The reference ships specular and gloss; we do
+   not. Painted armour must be dielectric (metallic 0, roughness 0.55–0.7); only bare metal
+   gets metallic ≈ 1 with black diffuse. Getting this wrong is why "black is shiny".
+3. **Rigid part weights have no joint blending.** Era rigs are rigid on armour plates and
+   blended at elbows and knees; ours is rigid everywhere.
+
 ## 6. Honest limits
 
 - With 8 GB VRAM we cannot train our own image model at scale; we use pretrained ones.

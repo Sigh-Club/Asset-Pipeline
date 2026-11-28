@@ -45,7 +45,12 @@ def bbox(objs):
 def main():
     a = args()
     bpy.ops.wm.open_mainfile(filepath=a["blend"])
-    parts = [o for o in bpy.context.scene.objects if o.type == 'MESH']
+    parts = [o for o in bpy.context.scene.objects
+             if o.type == 'MESH' and not o.name.lower().startswith(("high", "source"))]
+    for o in list(bpy.context.scene.objects):
+        if o.type == 'MESH' and o not in parts:
+            print(f"[rig] dropping non-part mesh {o.name} ({len(o.data.polygons)} faces)")
+            bpy.data.objects.remove(o, do_unlink=True)
 
     before = set(bpy.data.objects)
     bpy.ops.import_scene.gltf(filepath=a["rig"])
