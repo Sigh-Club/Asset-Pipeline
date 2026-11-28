@@ -122,14 +122,6 @@ def main():
     arm.scale = (sc, sc, sc)
     arm.location = (0, 0, bmn.z - rmn.z * sc)
     bpy.context.view_layer.update()
-    if "thigh_L" in arm.data.bones:
-        rig_x = abs((arm.matrix_world @ arm.data.bones["thigh_L"].head_local).x)
-        body_x = 0.105 * (bmx.z - bmn.z)
-        if rig_x > 1e-4:
-            arm.scale = (sc * body_x / rig_x, sc, sc)
-            bpy.context.view_layer.update()
-            print(f"[rig] stance matched x{body_x / rig_x:.2f}")
-
     ref_actions = list(bpy.data.actions)
     if arm.animation_data:
         arm.animation_data.action = None
@@ -138,24 +130,23 @@ def main():
     for o in ref_meshes:
         bpy.data.objects.remove(o, do_unlink=True)
 
-    arm.data.pose_position = 'REST'
-    bpy.context.view_layer.update()
-    segs = [(b.name, arm.matrix_world @ b.head_local, arm.matrix_world @ b.tail_local)
-            for b in arm.data.bones]
-    groups = {b.name: human.vertex_groups.new(name=b.name) for b in arm.data.bones}
-    for v in human.data.vertices:
-        w = human.matrix_world @ v.co
-        scores = []
-        for name, h, t in segs:
-            ab = t - h
-            L2 = ab.length_squared
-            u = 0.0 if L2 < 1e-12 else max(0.0, min(1.0, (w - h).dot(ab) / L2))
-            d = (w - (h + ab * u)).length
-            scores.append((1.0 / (d + 0.02) ** 2, name))
-        scores.sort(reverse=True)
-        tot = sum(s_ for s_, _ in scores[:3])
-        for s_, name in scores[:3]:
-            groups[name].add([v.index], s_ / tot, 'REPLACE')
+    # weights: use Blender's own envelope binding with widened envelopes. Hand-rolled
+    # nearest-bone weighting bound leg verts to the hand bone and put the weapon at knee
+    # height; envelopes are the tool designed for this and are deterministic.
+    for b in arm.data.bones:
+        b.head_radius = 0.16
+        b.tail_radius = 0.16
+        b.envelope_distance = 0.30
+    bpy.ops.object.select_all(action='DESELECT')
+    human.select_set(True)
+    arm.select_set(True)
+    bpy.context.view_layer.objects.active = arm
+    bpy.ops.object.parent_set(type='ARMATURE_ENVELOPE')
+    weighted = sum(1 for v in human.data.vertices if v.groups)
+    print(f"[rig] envelope binding: {len(human.vertex_groups)} groups, "
+          f"{weighted}/{len(human.data.vertices)} verts weighted")
+    if not any(m.type == 'ARMATURE' for m in human.modifiers):
+        m = human.modifiers.new("Armature", 'ARMATURE'); m.object = arm
     arm.data.pose_position = 'POSE'
     mod = human.modifiers.new("Armature", 'ARMATURE'); mod.object = arm
     human.parent = arm
