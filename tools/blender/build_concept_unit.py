@@ -123,6 +123,86 @@ def main():
     bake('AO', ao)
     bake('NORMAL', nrm)
 
+    # ---- material zones -------------------------------------------------
+    # DoW2 units are not one colour: armour takes the faction colour, boots are
+    # leather, cloth is dark, the weapon is near-black metal and trim is brass.
+    # Zone the mesh by region and give each zone its own colour/roughness/metal.
+    import numpy as np
+    ZONES = [
+        ("armour",  (0.46, 0.45, 0.43), 0.50, 0.25),   # faction plate, painted metal
+        ("cloth",   (0.13, 0.12, 0.11), 0.90, 0.00),
+        ("leather", (0.20, 0.13, 0.08), 0.80, 0.00),
+        ("weapon",  (0.05, 0.05, 0.06), 0.35, 0.90),
+        ("trim",    (0.62, 0.47, 0.18), 0.35, 0.90),
+        ("visor",   (0.03, 0.04, 0.05), 0.15, 0.60),
+    ]
+
+    # classify in NORMALISED space: the generated mesh has no fixed scale/origin
+    from mathutils import Vector as _V
+    bmin = _V((1e9,)*3); bmax = _V((-1e9,)*3)
+    for v in low.data.vertices:
+        wv = low.matrix_world @ v.co
+        for i in range(3):
+            bmin[i] = min(bmin[i], wv[i]); bmax[i] = max(bmax[i], wv[i])
+    height = max(bmax.z - bmin.z, 1e-6)
+    width = max(bmax.x - bmin.x, 1e-6)
+    depth = max(bmax.y - bmin.y, 1e-6)
+    print(f"[zones] bbox height={height:.3f} width={width:.3f} depth={depth:.3f}")
+
+    def zone_of(c):
+        x = (c[0] - bmin.x) / width - 0.5     # -0.5..0.5
+        y = (c[1] - bmin.y) / depth           # 0..1 (front is low)
+        z = (c[2] - bmin.z) / height          # 0..1 feet..head
+        if z > 0.93 and y < 0.55:         return 5   # visor slit at the front of the helmet
+        if z > 0.74 and abs(x) > 0.20:    return 0   # pauldrons
+        if z > 0.55:                      return 0   # helmet + chest plate
+        if 0.30 < z < 0.66 and y < 0.34:  return 3   # rifle held across the body
+        if z < 0.14:                      return 2   # boots
+        if abs(x) > 0.16:                 return 1   # arms / cloth
+        return 1
+
+    me = low.data
+    me.materials.clear()
+    mats = []
+    for name, rgb, rough, metal in ZONES:
+        m = bpy.data.materials.new(f"zone_{name}")
+        m.use_nodes = True
+        b = m.node_tree.nodes.get("Principled BSDF")
+        b.inputs["Roughness"].default_value = rough
+        b.inputs["Metallic"].default_value = metal
+        b.inputs["Base Color"].default_value = (*rgb, 1)
+        me.materials.append(m)
+        mats.append(m)
+
+    counts = {}
+    for poly in me.polygons:
+        c = poly.center
+        zi = zone_of((c.x, c.y, c.z))
+        poly.material_index = zi
+        counts[ZONES[zi][0]] = counts.get(ZONES[zi][0], 0) + 1
+    print(f"[zones] {counts}")
+
+    # per-zone albedo = zone colour x baked AO, wired directly for glTF export
+    w, h = ao.size
+    aoarr = np.array(ao.pixels[:]).reshape(h, w, 4)
+    for name, rgb, rough, metal in ZONES:
+        m = bpy.data.materials[f"zone_{name}"]
+        nt2 = m.node_tree
+        b2 = nt2.nodes.get("Principled BSDF")
+        img = bpy.data.images.new(f"albedo_{name}", w, h)
+        arr = np.empty_like(aoarr)
+        for c_ in range(3):
+            arr[..., c_] = aoarr[..., 0] * rgb[c_]
+        arr[..., 3] = 1.0
+        img.pixels = arr.reshape(-1).tolist()
+        img.pack()
+        tex2 = nt2.nodes.new("ShaderNodeTexImage"); tex2.image = img
+        nt2.links.new(tex2.outputs[0], b2.inputs["Base Color"])
+        ntex2 = nt2.nodes.new("ShaderNodeTexImage"); ntex2.image = nrm
+        nmap2 = nt2.nodes.new("ShaderNodeNormalMap")
+        nt2.links.new(ntex2.outputs[0], nmap2.inputs["Color"])
+        nt2.links.new(nmap2.outputs[0], b2.inputs["Normal"])
+
     # compose albedo * AO into one image and wire it directly: the glTF exporter only
     # carries recognised node patterns, not MixRGB chains
     import numpy as np
