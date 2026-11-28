@@ -172,8 +172,20 @@ def main():
             uv[li].uv = ((quad[1] + u) * 0.5, (quad[0] + v) * 0.5)
     print(f"[uv] projected faces: {counts}")
 
-    # the rifle sits outside the drawn silhouette in the sheet, so projection can only
-    # sample trouser colour there. Give the weapon its own metal material.
+    # concept material first so it owns slot 0, then the weapon slot
+    mat = bpy.data.materials.new("concept_material")
+    mat.use_nodes = True
+    cbsdf = mat.node_tree.nodes.get("Principled BSDF")
+    cbsdf.inputs["Roughness"].default_value = 0.65
+    cbsdf.inputs["Metallic"].default_value = 0.05
+    ctex = mat.node_tree.nodes.new("ShaderNodeTexImage")
+    ctex.image = tex
+    mat.node_tree.links.new(ctex.outputs[0], cbsdf.inputs["Base Color"])
+    me.materials.clear()
+    me.materials.append(mat)
+    for poly in me.polygons:
+        poly.material_index = 0
+
     weapon = bpy.data.materials.new("weapon_metal")
     weapon.use_nodes = True
     wb = weapon.node_tree.nodes.get("Principled BSDF")
@@ -182,27 +194,18 @@ def main():
     wb.inputs["Roughness"].default_value = 0.35
     me.materials.append(weapon)
     widx = len(me.materials) - 1
-    wz = (0.30, 0.68)
+    wz = (0.46, 0.60)   # narrow band: the rifle is held at chest height
     n_weapon = 0
     for poly in me.polygons:
         c = poly.center
         z = (c.z - mn.z) / sz
         y = (c.y - mn.y) / sy
-        if wz[0] < z < wz[1] and y < 0.34 and abs(c.x - (mn.x + mx.x) / 2) < sx * 0.30:
+        if wz[0] < z < wz[1] and y < 0.20 and abs(c.x - (mn.x + mx.x) / 2) < sx * 0.26:
             poly.material_index = widx
             n_weapon += 1
     print(f"[weapon] {n_weapon} faces assigned to weapon_metal")
 
-    mat = bpy.data.materials.new("concept_material")
-    mat.use_nodes = True
-    bsdf = mat.node_tree.nodes.get("Principled BSDF")
-    bsdf.inputs["Roughness"].default_value = 0.65
-    bsdf.inputs["Metallic"].default_value = 0.05
-    tnode = mat.node_tree.nodes.new("ShaderNodeTexImage")
-    tnode.image = tex
-    mat.node_tree.links.new(tnode.outputs[0], bsdf.inputs["Base Color"])
-    me.materials.clear()
-    me.materials.append(mat)
+    print(f"[materials] {[m.name for m in me.materials]}")
 
     bpy.ops.wm.save_as_mainfile(filepath=a["out"])
     print("[ok] saved", a["out"])

@@ -83,13 +83,31 @@ def main():
         if o.type == 'MESH':
             bpy.data.objects.remove(o, do_unlink=True)
 
+    # clean the mesh first: auto weights fail silently on invalid geometry
+    bpy.ops.object.select_all(action='DESELECT')
+    unit.select_set(True)
+    bpy.context.view_layer.objects.active = unit
+    bpy.ops.object.mode_set(mode='EDIT')
+    bpy.ops.mesh.select_all(action='SELECT')
+    bpy.ops.mesh.remove_doubles(threshold=0.0002)
+    bpy.ops.mesh.delete_loose()
+    bpy.ops.mesh.normals_make_consistent(inside=False)
+    bpy.ops.object.mode_set(mode='OBJECT')
+    print(f"[clean] {sum(len(p.vertices)-2 for p in unit.data.polygons)} tris after cleanup")
+
     # skin
     bpy.ops.object.select_all(action='DESELECT')
     unit.select_set(True)
     arm.select_set(True)
     bpy.context.view_layer.objects.active = arm
     bpy.ops.object.parent_set(type='ARMATURE_AUTO')
-    print(f"[rig] skinned, vertex groups={len(unit.vertex_groups)}")
+    groups = len(unit.vertex_groups)
+    print(f"[rig] skinned, vertex groups={groups}")
+    if groups == 0:
+        raise SystemExit("ERROR: automatic weights produced no vertex groups")
+    if not any(m.type == 'ARMATURE' for m in unit.modifiers):
+        unit.modifiers.new("Armature", 'ARMATURE').object = arm
+        print("[rig] armature modifier added explicitly")
 
     # pack baked textures into the file so the GLB carries them
     for img in bpy.data.images:
