@@ -52,6 +52,34 @@
         "texel_density_px_m": 1024
       }
     },
+    "dow2_bar": {
+      "label": "Reference-bar 3D unit (DoW2/XCOM2 measured bar \u2014 the shipping target)",
+      "extends": "palette_3d",
+      "representation": "mesh_3d",
+      "notes": "docs/STYLE_BANDS.md \u00a71b. Measured from the imported corpus: unit median 3,687 tris (DoW2) / 6,962 (XCOM EU), armour flat team colour with no texture, one 256\u00b2 weapon texture, 35-bone humanoid, 31 clips in the corpus (9 shipping minimum). AO is on because flat colour needs it to read; normal maps stay off \u2014 the reference does not use them. Do not build this tier by decimating a sculpt into the budget: assemble it as a kit of parts (docs/UNIT_KIT_METHODOLOGY.md) and bake AO. Material policy is team colour + baked AO (one 256\u00b2 texture on the weapon only) \u2014 'pbr' here means unlit-safe flat response, not a texture set.",
+      "geometry": {
+        "tris_max": 7000,
+        "tris_min": 700,
+        "shading": "pbr",
+        "uv": "pbr"
+      },
+      "texture": {
+        "atlas_px": 512,
+        "material_model": "pbr",
+        "normal_map": false,
+        "ao": true,
+        "emission": false,
+        "texel_world_m": 0.02
+      },
+      "render": {
+        "directions": 8
+      },
+      "gates": [
+        "glb_contract",
+        "seam",
+        "style_distance"
+      ]
+    },
     "hd_sprite": {
       "label": "High-detail pixel sprite (modern HD pixel, 2x house canvas)",
       "extends": "palette_sprite",

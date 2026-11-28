@@ -85,7 +85,7 @@ soft and text-illegible. **Use the GPU tier for anything that will be looked at.
 Qwen-Image-Edit (20B) needs a quantised GGUF. Longman's 24 GB RAM cannot compensate
 for VRAM — it only helps with model loading.
 
-## 2c. TRELLIS 2 (image→3D) — installed and running, OOM on 8 GB VRAM
+## 2c. TRELLIS 2 (image→3D) — installed, and running on the 8 GB card via block offload
 
 Fully installed on a **dedicated Python 3.13 environment** (`~/venvs/comfy313`,
 torch 2.11.0+cu130) with its own ComfyUI instance on **port 8189**
@@ -141,6 +141,71 @@ decoder's *weights* were the wall, and only streaming them helps.
 **The GGUF fork** (`Aero-Ex/ComfyUI-Trellis2-GGUF`) is installed with 45 nodes and 14 GB
 of models but its dequant produces padded tensors (to_qkv: 1632 vs 1536 columns) — a
 bug in that fork, not worth chasing now that the upstream path works.
+
+## 2d. GPU job queue with an idle gate (renders only when the GPU is free)
+
+The workstation GPU is shared with the owner's gaming, so renders must wait rather than compete.
+`~/bin/gpu-queue.py` (systemd user unit `gpu-queue.service`, HTTP on **:8190**) is that gate:
+
+- **Submit** `POST /job` with a JSON body; the job is spooled, not started.
+- **Gate**: a job starts only when the GPU is effectively idle — no compute process outside the
+  allowlist, GPU utilisation not sustained above 60 %, VRAM under 6500 MiB. **Chrome is deliberately
+  allowlisted** so video can play during renders; so are the desktop shell, Discord, VS Code and terminals.
+- **Hold**: anything else (a game, another CUDA job) leaves the job `pending`. Nothing is dropped and
+  nothing stutters.
+- **Execute**: `type: comfy` posts a graph to a ComfyUI instance; `type: shell` runs any command
+  (Blender `--background`, a Python tool).
+- **Review copy**: finished files are copied to `~/Pictures/Renders/gpu-queue/<job-id>/` automatically.
+
+```bash
+curl -s -X POST localhost:8190/job -d '{"type":"shell",
+  "cmd":["blender","-b","unit.blend","-o","//out/frame_","-f","1"],"timeout":3600}'
+curl -s localhost:8190/status
+curl -s localhost:8190/job/<id>
+```
+
+Config: `~/.config/gpu-queue/config.json`. **Verified 2026-11-27**: a 20-step SDXL job ran through the
+queue in 16.9 s and landed in the review folder; a job submitted while a CUDA load held the GPU stayed
+`pending` with reason `gpu util 100% sustained`, then executed when the load ended.
+
+## 2e. Review folder — ~/Pictures/Renders
+
+| Path | Contents |
+|---|---|
+| `~/Pictures/Renders/longman/` | everything in CT 101 `/opt/comfyui/output` |
+| `~/Pictures/Renders/workstation/` | everything in `~/ComfyUI/output` |
+| `~/Pictures/Renders/gpu-queue/<job-id>/` | per-job output from the GPU queue |
+
+Maintained by `~/bin/pull-renders.sh` on a 5-minute systemd user timer (`pull-renders.timer`). It is
+**non-destructive**: an existing file is never overwritten — a re-render of the same name lands as
+`name.1.png`. Log: `~/.local/state/pull-renders.log`.
+
+## 2f. Longman as the asset render farm — Blender installed and measured
+
+**Blender 5.1.0 is installed on CT 101** (`/opt/blender-5.1.0-linux-x64/blender`, plus the X/EGL libs it
+needs). Measured on a shipped DoW2 unit GLB, 2026-11-28:
+
+| Operation | Longman (12 cores, no GPU) | Workstation (3070 Ti) |
+|---|---|---|
+| AO bake 512² | **0.4 s** | — |
+| AO bake 2048² | **4.1 s** | 9.3 s (AAA run, per `TODO.md`) |
+| Cycles render 512², 64 samples | **4.4 s** | — |
+| EEVEE render 512² | **26.5 s** (software EGL) | 2.06 s |
+| 8-direction set, one unit | ~35 s | ~16 s |
+| 49 units × 8 directions | **~29 min** | ~13 min |
+
+**Rules that follow from the measurement:**
+- On Longman, **use Cycles CPU, never EEVEE** — EEVEE has no GPU to talk to and falls back to software
+  rasterisation, making it 6× *slower* than Cycles.
+- Bakes are effectively free there (0.4 s at 512²). There is no reason to bake on the workstation.
+- The whole roster's sprite pass is a ~30-minute unattended job.
+
+**What Longman cannot do:** anything needing the GPU — SDXL, Dream Textures, TRELLIS.2. Those stay on the
+workstation (or are queued to it through `gpu-queue`).
+
+**Working set to sync** (the repo is 275 GB; this is what Blender needs): `tools/blender` 1.7 MB,
+`configs` 360 KB, `assets/materials` 276 MB, `docs` 3.2 MB — **~300 MB**. `tools/img23d` (8.7 GB) and
+`tools/train` (8.5 GB) are model weights and stay on the workstation.
 
 ## 3. Models installed
 

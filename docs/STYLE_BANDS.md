@@ -2,8 +2,32 @@
 
 **Purpose.** Stop arguing about whether our assets look right and measure them against the
 published bands instead. Every number below is either a cited external standard or a value read out
-of `configs/styles/profiles.json`. The target band for this project is **AAA PC** — not the PSX/pixel
-tier, which is a deliberate retro style and is *not* a defect.
+of `configs/styles/profiles.json`.
+
+> **Owner directive, 2026-11-28 — the target band is the DoW2/XCOM2 reference, not AAA PC.**
+> The goal is to produce *our own* units, props, environments and maps at the fidelity the reference
+> games shipped, for IoA and other projects. AAA PC stays in this document as an industry reference
+> point, not as the bar this pipeline is judged against. The bar is measured in §1b and implemented
+> as the `dow2_bar` profile. Where any older line in this repo says "target = AAA PC", §1b wins.
+
+## 1b. The bar we actually aim at — measured from the corpus we own
+
+Read out of the imported unit GLBs (97 DoW2 models) and the shipped-source measurements already
+recorded in `docs/UNIT_KIT_METHODOLOGY.md` §2 and
+`Imperium-of-Ash/docs/ASSET_PIPELINE_ROADMAP.md` §2:
+
+| Dimension | Measured reference | Our target |
+|---|---|---|
+| Unit triangles | DoW2 corpus median **3,687** (638–16,217); XCOM EU grunt **6,962** | **3,000–7,000 at LOD0** |
+| Armour | flat team colour, **no texture**, AO only | flat/team colour + baked AO |
+| Weapon | 190 tris median, one **256²** texture | 256², one texture |
+| Head / pack | 948 / 308 tris | per-slot budgets, `UNIT_KIT_METHODOLOGY.md` §2 |
+| Skeleton | **35 bones** (DoW2), 63 (XCOM EU) | 35-bone humanoid |
+| Clips | **31 in the imported corpus**; 126 measured on the DoW SM source | 9 shipping minimum, 31 target, 126 stretch |
+| Structure | kit of ~9 parts, socket markers, tier variants | parametric kit, never a remeshed shell |
+
+**Consequence:** a 20k-tri, 2K-atlas unit is not "better" than the bar — it is a different band.
+`pbr_3d` and `aaa_pc` remain available for hero assets; the roster ships at `dow2_bar`.
 
 Collected 2026-11-23. Sources are graded A (measured here) / B (primary document) / C (practitioner
 reference with concrete numbers).
@@ -17,7 +41,7 @@ reference with concrete numbers).
 | PS1/PSX retro | **≤ 1,000** | 64–512 px, nearest, lighting baked into texture | low | no | flat/affine | C — [3dAIStudio PS1 guide](https://www.3daistudio.com/blog/ps1-graphics-how-to-make-ps1-style-3d-models) |
 | mobile / low-end | 2K–10K | 512–1K | ~256 px/m | optional | pbr-lite | C — [Tripo poly-count guide](https://www.tripo3d.ai/blog/poly-count-for-game-assets-how-to-prepare-ai-3d-models) (band table) |
 | modern PC game-ready | 20K–50K | 1K–2K | 512–1024 px/m | yes, baked from high-poly | PBR | C — Tripo (20K-50K band), nastyrodent |
-| **AAA PC hero (our target)** | **80K–120K** | 2K–4K | 1024–2048 px/m | **yes, required** | PBR | C — [nastyrodent LOD/polygon budget guide](https://nastyrodent.com/polygon-budget-guide/) ("High (reference: 80K–120K LOD0 on PC/console)") |
+| **AAA PC hero (industry reference)** | **80K–120K** | 2K–4K | 1024–2048 px/m | **yes, required** | PBR | C — [nastyrodent LOD/polygon budget guide](https://nastyrodent.com/polygon-budget-guide/) ("High (reference: 80K–120K LOD0 on PC/console)") |
 | source/sculpt input to bake from | 300K–2M | n/a | n/a | n/a (it is the source) | — | C — Tripo: "when you still build high poly (and bake it down)" |
 
 Texel density anchors, C — [Beyond Extent, Texel Density](https://www.beyondextent.com/deep-dives/deepdive-texeldensity)
@@ -34,7 +58,8 @@ failure mode is mismatched density *between* assets in one world.
 | `palette_3d_hi` | 16,000 | flat | palette | **false** | mobile geometry, PSX shading |
 | `stylised_3d` | 14,000 | pbr | pbr | true | mobile / low PC |
 | `pbr_3d` | 25,000 | pbr | pbr | true | low end of modern PC |
-| **`aaa_pc`** | **— does not exist —** | | | | **the target band is unrepresented** |
+| **`aaa_pc`** | 120,000 | pbr | pbr | true | AAA PC hero — exists in `profiles.json` since 2026-11-23 |
+| **`dow2_bar`** | **4,000** | pbr-lite | team colour + AO | false | **the reference band — our shipping target (§1b)** |
 
 ## 3. The measured contradiction
 

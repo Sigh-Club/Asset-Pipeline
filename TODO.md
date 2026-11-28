@@ -6,8 +6,12 @@ one: what works, what is partial, what is broken, and the measurement that decid
 ## The goal, and the line we are drawing
 
 **Ship assets we generated ourselves.** Every shipped unit, prop and clip produced in this repo from our
-own concept art — geometry, UVs, materials, rig, clips — and IP-clean. The quality target is the published
-AAA-PC band in `docs/STYLE_BANDS.md`, not "it reads as the design".
+own concept art — geometry, UVs, materials, rig, clips — and IP-clean.
+
+**The quality target is the DoW2/XCOM2 reference bar, measured** — `docs/STYLE_BANDS.md` §1b: 3,000–7,000
+tris at LOD0, flat team colour + baked AO, one 256² weapon texture, 35-bone humanoid, 9 shipping clips
+(31 target, 126 stretch). Implemented as the `dow2_bar` profile. The AAA-PC band (80–120k) is an industry
+reference and a hero-asset option, **not** the roster bar. Owner directive 2026-11-28.
 
 **Choice (not Rejected): the reference corpus is a yardstick, not the product.** DoW2 and XCOM2 files stay
 imported — as the quality benchmark, the calibration corpus for training, and the playable fallback — but
@@ -39,9 +43,12 @@ evidence for that claim is A0.1, and it is the single most important correction 
 | **sheet → master mesh** | **works** | `tools/sheet_to_mesh.sh`: line-infantry sheet → 163 492 verts, watertight, 158.6 s; reads as the unit |
 | **review render** | **protocolised** | `tools/blender/render_review.py` + `docs/RENDER_PROTOCOL.md`: 4 views in 1.0 s; no bespoke preview scripts |
 
-**Art generation — ACCESS LOST, 2026-11-24 (was a quota pause; the vendor terminated early).**
-The vendor that supplied Gemini image access ended it after ~11 months of an 18-month term. **There is now no
-image generation at all**, and the 8 GB card cannot run a local model at this quality. Everything below still
+**Art generation — vendor access lost 2026-11-24, replaced locally 2026-11-28.**
+The vendor that supplied Gemini image access ended it after ~11 months of an 18-month term.
+**That is no longer a blocker:** a local ComfyUI service now runs on the workstation's 3070 Ti and on
+Longman — measured **15.1 s** for a 1024² 20-step SDXL image, plus VTracer, RealESRGAN and `rembg`.
+See `docs/GENERATION_SERVICE.md`. The 8 GB card *does* run a local model at usable quality; it does not
+run TRELLIS.2 at full decoder resolution without the block-offload patch, which is now in place. Everything below still
 works: the 54 sheets we already have, the 70 unit cards, the laws, the gate, and the whole 3D/render pipeline.
 The programme is now **pipeline-first**: finish what the existing sheets can produce, and treat new generation
 as an unblocked-by-us problem to solve later.
