@@ -1,0 +1,70 @@
+#!/usr/bin/env python3
+"""render_ortho.py — orthographic front/side/back plates of a GLB, for checking kit placement.
+
+  blender -b --python render_ortho.py -- model.glb out_prefix [frame]
+"""
+import bpy, math, os, sys
+from mathutils import Vector
+
+
+def args():
+    argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    return (argv[0] if argv else "/tmp/m.glb",
+            argv[1] if len(argv) > 1 else "/tmp/ortho",
+            int(argv[2]) if len(argv) > 2 else 1)
+
+
+def main():
+    src, prefix, frame = args()
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    bpy.ops.import_scene.gltf(filepath=src)
+    arm = [o for o in bpy.context.scene.objects if o.type == 'ARMATURE']
+    if arm:
+        arm[0].data.pose_position = 'POSE'
+    bpy.context.scene.frame_set(frame)
+
+    meshes = [o for o in bpy.context.scene.objects if o.type == 'MESH']
+    pts = []
+    for o in meshes:
+        pts += [o.matrix_world @ Vector(c) for c in o.bound_box]
+    lo = Vector((min(p.x for p in pts), min(p.y for p in pts), min(p.z for p in pts)))
+    hi = Vector((max(p.x for p in pts), max(p.y for p in pts), max(p.z for p in pts)))
+    ctr = (lo + hi) * 0.5
+    size = max(hi.z - lo.z, hi.x - lo.x, hi.y - lo.y)
+
+    sc = bpy.context.scene
+    sc.render.engine = 'CYCLES'
+    sc.cycles.device = 'CPU'
+    sc.cycles.samples = 24
+    sc.render.resolution_x = 520
+    sc.render.resolution_y = 760
+    sc.render.film_transparent = True
+
+    cam_data = bpy.data.cameras.new("cam")
+    cam_data.type = 'ORTHO'
+    cam_data.ortho_scale = size * 1.15
+    cam = bpy.data.objects.new("cam", cam_data)
+    sc.collection.objects.link(cam)
+    sc.camera = cam
+
+    for i, (loc, rot) in enumerate((
+            ((ctr.x, ctr.y - size * 4, ctr.z), (math.radians(90), 0, 0)),
+            ((ctr.x - size * 4, ctr.y, ctr.z), (math.radians(90), 0, math.radians(-90))),
+            ((ctr.x, ctr.y + size * 4, ctr.z), (math.radians(90), 0, math.radians(180))),
+    )):
+        cam.location = loc
+        cam.rotation_euler = rot
+        for e in ((ctr + Vector((2, -3, 3)), 900 * size * size),
+                  (ctr + Vector((-2.5, -1.5, 1)), 400 * size * size)):
+            ld = bpy.data.lights.new("L", 'AREA'); ld.energy = e[1]; ld.size = size
+            lo_ = bpy.data.objects.new("L", ld); lo_.location = e[0]
+            d = ctr - e[0]
+            lo_.rotation_euler = d.to_track_quat('-Z', 'Y').to_euler()
+            sc.collection.objects.link(lo_)
+        sc.render.filepath = f"{prefix}_{['front','side','back'][i]}.png"
+        bpy.ops.render.render(write_still=True)
+        print("OK", sc.render.filepath)
+
+
+if __name__ == "__main__":
+    main()
