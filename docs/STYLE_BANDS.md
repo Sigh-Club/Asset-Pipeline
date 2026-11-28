@@ -59,7 +59,7 @@ failure mode is mismatched density *between* assets in one world.
 | `stylised_3d` | 14,000 | pbr | pbr | true | mobile / low PC |
 | `pbr_3d` | 25,000 | pbr | pbr | true | low end of modern PC |
 | **`aaa_pc`** | 120,000 | pbr | pbr | true | AAA PC hero — exists in `profiles.json` since 2026-11-23 |
-| **`dow2_bar`** | **4,000** | pbr-lite | team colour + AO | false | **the reference band — our shipping target (§1b)** |
+| **`dow2_bar`** | **7,000** | pbr | team colour + AO | false | **the reference band — our shipping target (§1b)** |
 
 ## 3. The measured contradiction
 
