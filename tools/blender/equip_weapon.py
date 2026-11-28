@@ -117,7 +117,21 @@ def main():
         weapon.rotation_quaternion = ((arm.matrix_world @ hand_bone.matrix).to_quaternion()
                                      @ Euler(a["rot"], 'XYZ').to_quaternion())
         bpy.context.view_layer.update()
-        hand = arm.matrix_world @ hand_bone.head
+        # the real hand: centroid of the vertices weighted to this bone
+        gi = body.vertex_groups.get(a["bone"])
+        pts = []
+        if gi is not None:
+            for v in body.data.vertices:
+                for g in v.groups:
+                    if g.group == gi.index and g.weight > 0.12:
+                        pts.append(body.matrix_world @ v.co)
+                        break
+        if pts:
+            hand = sum(pts, Vector((0, 0, 0))) / len(pts)
+            print(f"[equip] hand centroid from {len(pts)} weighted verts: "
+                  f"{tuple(round(v,2) for v in hand)}")
+        else:
+            hand = arm.matrix_world @ hand_bone.head
         weapon.location = hand + Vector(a["offset"])
     bpy.context.view_layer.update()
 
