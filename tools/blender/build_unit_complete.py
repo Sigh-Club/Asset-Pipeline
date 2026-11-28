@@ -71,21 +71,58 @@ def main():
     if unit is None:
         raise SystemExit("no unit_low in the blend")
 
-    # ---- bake AO from the dense source onto the body UVs
-    bpy.ops.object.select_all(action='DESELECT')
-    unit.select_set(True)
-    bpy.context.view_layer.objects.active = unit
-    bpy.ops.object.mode_set(mode='EDIT')
-    bpy.ops.mesh.select_all(action='SELECT')
-    bpy.ops.uv.smart_project(angle_limit=1.15, island_margin=0.004)
-    bpy.ops.object.mode_set(mode='OBJECT')
+    # ---- concept-projected UVs (this is what reproduced the sheet's colours)
+    me = unit.data
+    if not me.uv_layers:
+        me.uv_layers.new(name="UVMap")
 
-    ao = bpy.data.images.new("ao", 512, 512)
+    def load_rgba(path):
+        img = bpy.data.images.load(path)
+        img.colorspace_settings.name = 'Non-Color'
+        w, h = img.size
+        arr = np.array(img.pixels[:], dtype=np.float32).reshape(h, w, 4)
+        bpy.data.images.remove(img)
+        return arr
+
+    def crop_fig(px):
+        m = ~np.all(px[..., :3] > 0.90, axis=-1)
+        if not m.any():
+            return px
+        ys, xs = np.where(m)
+        return px[ys.min():ys.max() + 1, xs.min():xs.max() + 1]
+
+    def bleed(px, iters=400):
+        rgb = px[..., :3].copy(); filled = ~np.all(px[..., :3] > 0.90, axis=-1)
+        for _ in range(iters):
+            if filled.all():
+                break
+            acc = np.zeros_like(rgb); cnt = np.zeros(filled.shape, dtype=np.float32)
+            for dy, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                acc += np.roll(np.roll(rgb, dy, 0), dx, 1) * np.roll(np.roll(filled, dy, 0), dx, 1)[..., None]
+                cnt += np.roll(np.roll(filled, dy, 0), dx, 1)
+            grow = (~filled) & (cnt > 0)
+            rgb[grow] = acc[grow] / cnt[grow][:, None]; filled |= grow
+        out = px.copy(); out[..., :3] = rgb; out[..., 3] = 1.0
+        return out
+
+    def fit(px, tw, th):
+        h, w = px.shape[:2]
+        return px[np.linspace(0, h - 1, th).astype(int)][:, np.linspace(0, w - 1, tw).astype(int)]
+
+    half = 512   # atlas is 1024x1024, matching the AO bake resolution
+    atlas = np.zeros((half * 2, half * 2, 4), dtype=np.float32); atlas[..., 3] = 1.0
+    for name, (row, col) in (("front", (0, 0)), ("back", (0, 1)), ("left", (1, 0)), ("right", (1, 1))):
+        path = os.path.join(a["views"], f"{name}.png")
+        if os.path.exists(path):
+            atlas[row * half:(row + 1) * half, col * half:(col + 1) * half] = fit(bleed(crop_fig(load_rgba(path))), half, half)
+
+    # bake AO onto those UVs from the dense source
+    ao = bpy.data.images.new("ao", 1024, 1024)
     tmp = bpy.data.materials.new("bake_target"); tmp.use_nodes = True
     nt = tmp.node_tree
     tex = nt.nodes.new("ShaderNodeTexImage"); tex.image = ao; tex.select = True
     nt.nodes.active = tex
-    unit.data.materials.clear(); unit.data.materials.append(tmp)
+    me.materials.clear(); me.materials.append(tmp)
     if high is not None:
         sc = bpy.context.scene
         sc.render.engine = 'CYCLES'; sc.cycles.device = 'CPU'; sc.cycles.samples = 16
@@ -97,29 +134,54 @@ def main():
         bpy.ops.object.bake(type='AO')
         print("[bake] AO done")
         bpy.data.objects.remove(high, do_unlink=True)
-    ao.pack()
-    aopx = np.array(ao.pixels[:], dtype=np.float32).reshape(512, 512, 4)[..., 0]
+    aopx = np.array(ao.pixels[:], dtype=np.float32).reshape(1024, 1024, 4)[..., 0]
 
-    # ---- material groups on ONE mesh
-    me = unit.data
-    me.materials.clear()
-    slot = {}
-    for name, *_rest in GROUPS:
-        m = bpy.data.materials.new(name)
-        m.use_nodes = True
-        b = m.node_tree.nodes.get("Principled BSDF")
-        b.inputs["Metallic"].default_value = 0.0
-        b.inputs["Roughness"].default_value = 0.68 if name != "leather" else 0.82
-        me.materials.append(m)
-        slot[name] = len(me.materials) - 1
-
+    # box-project UVs by dominant axis, front/back only (side views are a thin strip)
     mn = Vector((1e9,)*3); mx = Vector((-1e9,)*3)
     for v in me.vertices:
         w = unit.matrix_world @ v.co
         for i in range(3):
             mn[i] = min(mn[i], w[i]); mx[i] = max(mx[i], w[i])
-    sz = max(mx.z - mn.z, 1e-6)
+    sx = max(mx.x - mn.x, 1e-6); sy = max(mx.y - mn.y, 1e-6); sz = max(mx.z - mn.z, 1e-6)
+    uv = me.uv_layers.active.data
+    for poly in me.polygons:
+        c = unit.matrix_world @ poly.center
+        back = (c.y - mn.y) / sy >= 0.5
+        quad = (0, 1) if back else (0, 0)
+        for li in poly.loop_indices:
+            co = unit.matrix_world @ me.vertices[me.loops[li].vertex_index].co
+            u = (co.x - mn.x) / sx
+            if back:
+                u = 1.0 - u
+            v_ = (co.z - mn.z) / sz
+            inset = 0.015
+            u = min(max(u, inset), 1 - inset); v_ = min(max(v_, inset), 1 - inset)
+            uv[li].uv = ((quad[1] + u) * 0.5, (quad[0] + v_) * 0.5)
 
+    # ---- material groups: all share the projected albedo x AO, differing in response
+    me.materials.clear()
+    slot = {}
+    alb = np.empty_like(atlas)
+    for c_ in range(3):
+        alb[..., c_] = atlas[..., c_] * aopx
+    alb[..., 3] = 1.0
+    albimg = bpy.data.images.new("albedo", 1024, 1024)
+    albimg.pixels = alb.reshape(-1).tolist(); albimg.pack()
+    for name, rough, metal in (("armour", 0.55, 0.15), ("cloth", 0.90, 0.0),
+                               ("leather", 0.80, 0.0), ("weapon", 0.35, 0.85),
+                               ("head", 0.60, 0.05)):
+        m = bpy.data.materials.new(name); m.use_nodes = True
+        b = m.node_tree.nodes.get("Principled BSDF")
+        b.inputs["Roughness"].default_value = rough
+        b.inputs["Metallic"].default_value = metal
+        t = m.node_tree.nodes.new("ShaderNodeTexImage"); t.image = albimg
+        m.node_tree.links.new(t.outputs[0], b.inputs["Base Color"])
+        me.materials.append(m)
+        slot[name] = len(me.materials) - 1
+    print(f"[materials] {list(slot)} share the projected albedo x AO")
+
+    # assign every face to a group (this block was lost in an earlier edit, which left
+    # the whole unit on the armour material)
     counts = {}
     for poly in me.polygons:
         c = unit.matrix_world @ poly.center
@@ -129,25 +191,9 @@ def main():
             if z0 <= z < z1:
                 name = g
                 break
-        poly.material_index = slot[name]
+        poly.material_index = slot.get(name, slot["cloth"])
         counts[name] = counts.get(name, 0) + 1
     print(f"[groups] {counts}")
-
-    # ---- per-group albedo = sampled concept colour x AO (flat colour, as shipped)
-    front = os.path.join(a["views"], "front.png")
-    for g, z0, z1, x0, x1, band in GROUPS:
-        rgb = sample_band_colour(front, band)
-        m = bpy.data.materials[g]
-        b = m.node_tree.nodes.get("Principled BSDF")
-        arr = np.zeros((512, 512, 4), dtype=np.float32)
-        for c in range(3):
-            arr[..., c] = aopx * rgb[c]
-        arr[..., 3] = 1.0
-        img = bpy.data.images.new(f"albedo_{g}", 512, 512)
-        img.pixels = arr.reshape(-1).tolist(); img.pack()
-        t = m.node_tree.nodes.new("ShaderNodeTexImage"); t.image = img
-        m.node_tree.links.new(t.outputs[0], b.inputs["Base Color"])
-        print(f"[material] {g}: concept colour {tuple(round(c,3) for c in rgb)} x AO")
 
     # ---- rig: 35-bone corpus skeleton, smooth weights over the whole body
     before = set(bpy.data.objects)
@@ -183,6 +229,51 @@ def main():
     if len(unit.vertex_groups) == 0:
         raise SystemExit("ERROR: no vertex groups from automatic weights")
 
+    # ---- the weapon must be its own object, as in the reference (two mesh nodes:
+    #      body + weapon). Extract those faces, bind them 100% to the hand bone.
+    bpy.ops.object.select_all(action='DESELECT')
+    unit.select_set(True)
+    bpy.context.view_layer.objects.active = unit
+    bpy.ops.object.mode_set(mode='OBJECT')
+    weapon_idx = slot.get("weapon", -1)
+    for poly in unit.data.polygons:
+        poly.select = (poly.material_index == weapon_idx) if weapon_idx >= 0 else False
+    n_weapon = sum(1 for poly in unit.data.polygons if poly.select)
+    if n_weapon == 0:
+        # no faces were tagged weapon: fall back to the protruding region in front of
+        # the chest, which is where the held rifle sits in the concept
+        for poly in unit.data.polygons:
+            c = unit.matrix_world @ poly.center
+            z = (c.z - mn.z) / sz
+            y = (c.y - mn.y) / sy
+            poly.select = (0.42 < z < 0.62 and y < 0.22)
+        n_weapon = sum(1 for poly in unit.data.polygons if poly.select)
+    print(f"[parts] weapon faces selected: {n_weapon}")
+    if n_weapon > 8:
+        bpy.ops.object.mode_set(mode='EDIT')
+        bpy.ops.mesh.separate(type='SELECTED')
+        bpy.ops.object.mode_set(mode='OBJECT')
+        weapon_obj = [o for o in bpy.context.scene.objects
+                      if o.type == 'MESH' and o is not unit][0]
+        weapon_obj.name = "weapon"
+        for vg in list(weapon_obj.vertex_groups):
+            weapon_obj.vertex_groups.remove(vg)
+        hand = "hand_R" if "hand_R" in arm.data.bones else "hand_L"
+        vg = weapon_obj.vertex_groups.new(name=hand)
+        vg.add(range(len(weapon_obj.data.vertices)), 1.0, 'REPLACE')
+        # the weapon carries its own material, as the reference's bolter does
+        wmat = bpy.data.materials.new("weapon_metal"); wmat.use_nodes = True
+        wb = wmat.node_tree.nodes.get("Principled BSDF")
+        wb.inputs["Base Color"].default_value = (0.05, 0.05, 0.06, 1)
+        wb.inputs["Metallic"].default_value = 0.85
+        wb.inputs["Roughness"].default_value = 0.35
+        weapon_obj.data.materials.clear()
+        weapon_obj.data.materials.append(wmat)
+        m = weapon_obj.modifiers.new("Armature", 'ARMATURE')
+        m.object = arm
+        weapon_obj.parent = arm
+        print(f"[parts] weapon is now a separate object bound to {hand}")
+
     # ---- markers on named bones (gear attaches here, not to the mesh)
     markers = {"mrk_weapon_r": "hand_R", "mrk_weapon_l": "hand_L",
                "mrk_footstep_l": "foot_L", "mrk_footstep_r": "foot_R",
@@ -211,11 +302,30 @@ def main():
                 pass
         print(f"[clips] {len(ref_actions)} attached")
 
+    keep = {arm, unit, bpy.data.objects.get("weapon")}
     for o in list(bpy.data.objects):
-        if o is not arm and o is not unit and o.type == 'MESH':
+        if o.type == 'MESH' and o not in keep:
+            print(f"[clean] dropping {o.name}")
             bpy.data.objects.remove(o, do_unlink=True)
     for _ in range(2):
         bpy.ops.outliner.orphans_purge(do_local_ids=True, do_linked_ids=True, do_recursive=True)
+
+    # origin at the feet, centred on X/Z: viewers frame the model from its bounds, and
+    # an off-origin mesh starts the camera inside the legs (glb_contract warns on this)
+    bpy.context.view_layer.update()
+    bmn = Vector((1e9,)*3); bmx = Vector((-1e9,)*3)
+    for v in unit.data.vertices:
+        w = unit.matrix_world @ v.co
+        for i in range(3):
+            bmn[i] = min(bmn[i], w[i]); bmx[i] = max(bmx[i], w[i])
+    cx = (bmn.x + bmx.x) / 2
+    cz = (bmn.z + bmx.z) / 2
+    for v in unit.data.vertices:
+        v.co.x -= cx
+        v.co.z -= cz
+        v.co.y -= bmn.y
+    bpy.context.view_layer.update()
+    print(f"[origin] feet at y=0, centred (was min y={bmn.y:.3f}, cx={cx:.3f}, cz={cz:.3f})")
 
     os.makedirs(os.path.dirname(a["out"]) or ".", exist_ok=True)
     bpy.ops.object.select_all(action='SELECT')
