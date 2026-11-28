@@ -1,0 +1,143 @@
+#!/usr/bin/env python3
+"""project_concept_texture.py — put the concept art's own colours on the model.
+
+The concept sheet is the reference for shape AND colour. This script box-projects the
+four orthographic views (front/left/back/right) onto the mesh by dominant face normal,
+building a 2x2 atlas, so the unit carries the concept's actual palette, panels and
+markings instead of invented zone colours.
+
+Usage:
+  blender -b --python project_concept_texture.py -- --blend unit.blend \
+      --views <dir> --out out/unit_projected.blend [--size 2048]
+"""
+import bpy, os, sys, numpy as np
+
+
+def args():
+    argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    a = {"blend": None, "views": None, "out": "/tmp/projected.blend", "size": 2048}
+    for i, v in enumerate(argv):
+        if v.startswith("--"):
+            a[v[2:]] = argv[i + 1] if i + 1 < len(argv) else True
+    a["size"] = int(a["size"])
+    return a
+
+
+def load_rgba(path):
+    img = bpy.data.images.load(path)
+    w, h = img.size
+    px = np.array(img.pixels[:], dtype=np.float32).reshape(h, w, 4)
+    bpy.data.images.remove(img)
+    return px
+
+
+def fit(px, tw, th):
+    """Nearest-neighbour fit of an RGBA array into tw x th."""
+    h, w = px.shape[:2]
+    yi = (np.linspace(0, h - 1, th)).astype(np.int32)
+    xi = (np.linspace(0, w - 1, tw)).astype(np.int32)
+    return px[yi][:, xi]
+
+
+def main():
+    a = args()
+    bpy.ops.wm.open_mainfile(filepath=a["blend"])
+
+    unit = bpy.data.objects.get("unit_low")
+    if unit is None:
+        meshes = [o for o in bpy.context.scene.objects
+                  if o.type == 'MESH' and not o.name.lower().startswith(("high", "source"))]
+        unit = meshes[0]
+    for o in list(bpy.context.scene.objects):
+        if o.type == 'MESH' and o is not unit:
+            bpy.data.objects.remove(o, do_unlink=True)
+
+    # triangulate: planar dissolve leaves n-gons that break shading and export
+    bpy.ops.object.select_all(action='DESELECT')
+    unit.select_set(True)
+    bpy.context.view_layer.objects.active = unit
+    m = unit.modifiers.new("tri", 'TRIANGULATE')
+    m.min_vertices = 4
+    bpy.ops.object.modifier_apply(modifier=m.name)
+    print(f"[tri] {sum(len(p.vertices)-2 for p in unit.data.polygons)} tris")
+
+    # ---- atlas: front | back / left | right
+    size = a["size"]
+    half = size // 2
+    atlas = np.zeros((size, size, 4), dtype=np.float32)
+    atlas[..., 3] = 1.0
+    order = [("front", (0, 0)), ("back", (0, 1)), ("left", (1, 0)), ("right", (1, 1))]
+    for name, (row, col) in order:
+        path = os.path.join(a["views"], f"{name}.png")
+        if not os.path.exists(path):
+            print(f"[atlas] missing {path}, skipping")
+            continue
+        px = fit(load_rgba(path), half, half)
+        y0 = row * half
+        x0 = col * half
+        atlas[y0:y0 + half, x0:x0 + half] = px
+        print(f"[atlas] {name} -> quadrant ({row},{col})")
+
+    tex = bpy.data.images.new("concept_atlas", size, size, alpha=True)
+    tex.pixels = atlas.reshape(-1).tolist()
+    tex.pack()
+
+    # ---- UVs by dominant face normal, box-projected into the matching quadrant
+    me = unit.data
+    if not me.uv_layers:
+        me.uv_layers.new(name="UVMap")
+    uv = me.uv_layers.active.data
+
+    from mathutils import Vector
+    mn = Vector((1e9,)*3); mx = Vector((-1e9,)*3)
+    for v in me.vertices:
+        w = unit.matrix_world @ v.co
+        for i in range(3):
+            mn[i] = min(mn[i], w[i]); mx[i] = max(mx[i], w[i])
+    sx = max(mx.x - mn.x, 1e-6); sy = max(mx.y - mn.y, 1e-6); sz = max(mx.z - mn.z, 1e-6)
+
+    counts = {}
+    for poly in me.polygons:
+        n = poly.normal
+        ax = max(range(3), key=lambda i: abs(n[i]))
+        sign = n[ax]
+        if ax == 1 and sign < 0:      quad, key = (0, 0), "front"
+        elif ax == 1:                 quad, key = (0, 1), "back"
+        elif ax == 0 and sign < 0:    quad, key = (1, 0), "left"
+        elif ax == 0:                 quad, key = (1, 1), "right"
+        else:                         quad, key = (0, 0), "front"
+        counts[key] = counts.get(key, 0) + 1
+        for li in poly.loop_indices:
+            co = unit.matrix_world @ me.vertices[me.loops[li].vertex_index].co
+            if key in ("front", "back"):
+                u = (co.x - mn.x) / sx
+                v = (co.z - mn.z) / sz
+                if key == "back":
+                    u = 1.0 - u
+            else:
+                u = (co.y - mn.y) / sy
+                v = (co.z - mn.z) / sz
+                if key == "right":
+                    u = 1.0 - u
+            u = min(max(u, 0.0), 0.999)
+            v = min(max(v, 0.0), 0.999)
+            uv[li].uv = ((quad[1] + u) * 0.5, (quad[0] + v) * 0.5)
+    print(f"[uv] projected faces: {counts}")
+
+    mat = bpy.data.materials.new("concept_material")
+    mat.use_nodes = True
+    bsdf = mat.node_tree.nodes.get("Principled BSDF")
+    bsdf.inputs["Roughness"].default_value = 0.65
+    bsdf.inputs["Metallic"].default_value = 0.05
+    tnode = mat.node_tree.nodes.new("ShaderNodeTexImage")
+    tnode.image = tex
+    mat.node_tree.links.new(tnode.outputs[0], bsdf.inputs["Base Color"])
+    me.materials.clear()
+    me.materials.append(mat)
+
+    bpy.ops.wm.save_as_mainfile(filepath=a["out"])
+    print("[ok] saved", a["out"])
+
+
+if __name__ == "__main__":
+    main()
