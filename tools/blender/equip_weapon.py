@@ -17,7 +17,7 @@ from mathutils import Vector
 def args():
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     a = {"unit": None, "weapon": None, "bone": "hand_R", "out": "/tmp/equipped.glb",
-         "scale": 0.5, "offset": "0,0,0", "rot": "0,0,0"}
+         "scale": 0.5, "offset": "0,0,0", "rot": "0,0,0", "mode": "bone"}
     for i, v in enumerate(argv):
         if v.startswith("--"):
             a[v[2:]] = argv[i + 1] if i + 1 < len(argv) else True
@@ -38,10 +38,19 @@ def main():
     body = [o for o in bpy.context.scene.objects
             if o.type == 'MESH' and 'weapon' not in o.name.lower()][0]
 
-    # drop any existing weapon part: this is a swap
+    # drop any existing weapon part: this is a swap. Remember where it sat so the
+    # replacement can take its place in a posed body (a body reconstructed holding a
+    # rifle has its hands closed around that exact position).
+    old_bbox = None
     for o in list(bpy.context.scene.objects):
         if o.type == 'MESH' and 'weapon' in o.name.lower():
-            print(f"[equip] removing existing weapon part {o.name}")
+            pts = [o.matrix_world @ Vector(c) for c in o.bound_box]
+            mn = Vector((min(p.x for p in pts), min(p.y for p in pts), min(p.z for p in pts)))
+            mx = Vector((max(p.x for p in pts), max(p.y for p in pts), max(p.z for p in pts)))
+            old_bbox = (mn, mx)
+            print(f"[equip] removing existing weapon part {o.name} "
+                  f"(was at {tuple(round(v,2) for v in (mn+mx)/2)}, "
+                  f"size {tuple(round(v,2) for v in (mx-mn))})")
             bpy.data.objects.remove(o, do_unlink=True)
 
     if a["bone"] not in arm.data.bones:
@@ -77,15 +86,39 @@ def main():
     weapon.scale = (s, s, s)
     bpy.context.view_layer.update()
 
-    # orient the part along the bone so a held weapon points where the hand points
-    hand_bone = arm.pose.bones[a["bone"]]
-    weapon.rotation_mode = 'QUATERNION'
-    from mathutils import Euler
-    weapon.rotation_quaternion = ((arm.matrix_world @ hand_bone.matrix).to_quaternion()
-                                 @ Euler(a["rot"], 'XYZ').to_quaternion())
-    bpy.context.view_layer.update()
-    hand = arm.matrix_world @ hand_bone.head
-    weapon.location = hand + Vector(a["offset"])
+    if a["mode"] == "original" and old_bbox is not None:
+        # place the replacement exactly where the fused weapon was
+        omn, omx = old_bbox
+        target_len = a["scale"]           # real weapon length in metres, not the fragment
+        cur = max(weapon.dimensions)
+        k = (target_len / max(cur, 1e-6))
+        weapon.scale = (k, k, k)
+        bpy.context.view_layer.update()
+        centre = (omn + omx) / 2
+        bpy.ops.object.select_all(action='DESELECT')
+        weapon.select_set(True); bpy.context.view_layer.objects.active = weapon
+        bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+        from mathutils import Vector as V2
+        wmn = V2((1e9,)*3); wmx = V2((-1e9,)*3)
+        for v in weapon.data.vertices:
+            w = weapon.matrix_world @ v.co
+            for i in range(3):
+                wmn[i] = min(wmn[i], w[i]); wmx[i] = max(wmx[i], w[i])
+        weapon.location += centre - (wmn + wmx) / 2
+        bpy.context.view_layer.update()
+        hand = centre
+        print(f"[equip] placed at the original weapon position {tuple(round(v,2) for v in centre)}")
+        hand_bone = None
+    else:
+        hand_bone = arm.pose.bones[a["bone"]]
+    if hand_bone is not None:
+        weapon.rotation_mode = 'QUATERNION'
+        from mathutils import Euler
+        weapon.rotation_quaternion = ((arm.matrix_world @ hand_bone.matrix).to_quaternion()
+                                     @ Euler(a["rot"], 'XYZ').to_quaternion())
+        bpy.context.view_layer.update()
+        hand = arm.matrix_world @ hand_bone.head
+        weapon.location = hand + Vector(a["offset"])
     bpy.context.view_layer.update()
 
     bpy.ops.object.select_all(action='DESELECT')
@@ -95,8 +128,20 @@ def main():
 
     for vg in list(weapon.vertex_groups):
         weapon.vertex_groups.remove(vg)
-    vg = weapon.vertex_groups.new(name=a["bone"])
+    # bind to the hand bone nearest the part, so it follows the arm
+    bind_bone = a["bone"]
+    if a["mode"] == "original":
+        best, bestd = bind_bone, 1e18
+        for b in arm.data.bones:
+            if "hand" not in b.name.lower() and "weapon" not in b.name.lower():
+                continue
+            d = ((arm.matrix_world @ b.head_local) - hand).length
+            if d < bestd:
+                best, bestd = b.name, d
+        bind_bone = best
+    vg = weapon.vertex_groups.new(name=bind_bone)
     vg.add(range(len(weapon.data.vertices)), 1.0, 'REPLACE')
+    print(f"[equip] bound to {bind_bone}")
     m = weapon.modifiers.new("Armature", 'ARMATURE')
     m.object = arm
     weapon.parent = arm
