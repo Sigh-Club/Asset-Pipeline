@@ -104,46 +104,43 @@ installing the standalone `meshlib` package fixes it; `o_voxel` needs `plyfile`,
 `zstandard`, `opencv-python-headless`, `easydict`; wheels must be installed with
 `--no-deps` or pip rebuilds `cumesh` from source against the wrong CUDA.
 
-**The blocker: VRAM — diagnosed, with the community research behind it.**
+**BREAKTHROUGH 2026-11-28 — TRELLIS 2 runs on the 8 GB card.**
 
-Measured fact, proven with a code marker: the failure is at **placing the decoder
-weights on the GPU** (5.57 GiB), not at decode resolution. Changing decode resolution
-to 256, the shape resolution to 512, using FP8 weights, `--lowvram`, `--novram`,
-tiled decode, `expandable_segments`, or stopping the other ComfyUI instance all leave
-the allocation identical. Only fewer bytes of weights, or more free VRAM, can help.
+The OOM was diagnosed to the line: `flex_gemm/ops/spconv/submanifold_conv3d.py`
+`_compute_neighbor_cache` requesting 504 MiB while placing the 5.57 GiB decoder. The
+fix is **sequential block offload**, implemented locally (not upstream):
 
-Upstream evidence gathered 2026-11-27:
+- `trellis2/models/sc_vaes/sparse_unet_vae.py` — with `TRELLIS_OFFLOAD_BLOCKS=1` each
+  residual block is moved to the GPU only for its own forward and returned to system
+  RAM immediately, so peak VRAM is one block instead of the whole network.
+- `chunk_size` lowered from the hardcoded 65536 to **8192** (issue #169's fix).
+- `trellis2_image_to_3d.py::decode_shape_slat` — OOM backoff loop (halve the decode
+  resolution and retry) plus a `Trellis2UnloadAllModels` + `Trellis2CudaReset` node
+  inserted before the decoder so the flow model's weights are released first (#168).
+- `--disable-cuda-malloc` on the 8189 instance (the async pool cannot be released by
+  `empty_cache`, which is why every earlier attempt failed identically).
+- `Trellis2ExportMesh` marked `OUTPUT_NODE` (upstream it is not, so ComfyUI prunes the
+  export branch and silently discards the mesh).
 
-- **The author's own statement** (issue #6): *"Mesh generation at '1024_cascade' usually
-  only uses less than 8Gb of vram, but with texturing it can reach to 15Gb."* So 8 GB is
-  at the design edge, before any desktop overhead.
-- **Issue #168** — `cudaMallocAsync` (via comfy-aimdo) keeps memory in a separate async
-  pool that `torch.cuda.empty_cache()` cannot release. Our instance reported
-  `cudaMallocAsync` as its allocator, which explains identical failures across attempts.
-  **Applied: `--disable-cuda-malloc` on the 8189 instance.**
-- **Issue #169** — `chunk_size = 65536` is hardcoded in 7 places in
-  `trellis2/models/sc_vaes/sparse_unet_vae.py`; lowering it is the documented fix for
-  OOM in the *texture* stage.
-- **Issue #193** — a GGUF fork exists, [`Aero-Ex/ComfyUI-Trellis2-GGUF`](https://github.com/Aero-Ex/ComfyUI-Trellis2-GGUF)
-  (Q4_K_M/Q5_K_M/Q6_K/Q8_0). A 12 GB user reports it works with
-  `sparse_structure_resolution=32`; anything above 32 OOMs.
+**Result, measured:** a headless run (`~/bin/trellis_run.py`) produced
+**290,869 vertices / 452,558 faces → an 8.9 MB GLB** on the 8 GB RTX 3070 Ti, with the
+whole 512-resolution decoder executing. Outputs are in `~/Pictures/Renders/trellis/`.
 
-**GGUF fork status:** installed alongside (45 `*_GGUF` nodes register), models
-downloaded to `models/Trellis2/` (14 GB), but its dequant path fails at state-dict load
-— `to_qkv.weight` expects 1536 and receives 1632 columns (1536 + 96, i.e. the Q8_0
-block scale bytes are being counted as elements). Reproduced with `gguf` 0.19.0 and
-0.17.1, so it is not a library-version issue. Worth an upstream issue.
+**Quality is the open problem, not memory.** The first meshes are coarse or fragmented
+— the input mattes are poor (a light-grey stone tower on a light-grey background keys
+badly with ImageMagick, and `rembg` is not producing alpha in this environment). Next
+steps: feed a clean matte (BiRefNet on the GPU tier, or render the object on a
+transparent background from Blender as the test input), and tune
+`sparse_structure_resolution` (32 is the floor) against `max_num_tokens`.
 
-**Verdict:** TRELLIS 2 needs roughly **6.5 GiB free** at the decode stage. An 8 GB card
-with a desktop session has ~6.4 GiB. It is short by a few hundred megabytes — the card,
-not the software, is the limit. A 12 GB card removes this entirely; on 8 GB the
-remaining levers are the `chunk_size` reduction and the GGUF fork once its dequant bug
-is resolved.
+**What did NOT help**, recorded so nobody repeats it: decode resolution 128/256/512,
+shape resolution 256/512, FP8 weights, `--lowvram`, `--novram`, `use_tiled` on/off,
+`expandable_segments`, stopping the other ComfyUI instance, or closing the game. The
+decoder's *weights* were the wall, and only streaming them helps.
 
-**Helper built for it:** `~/bin/ui2api_defaults.py` converts a ComfyUI *UI* workflow
-into API format using `object_info` defaults (the positional-widget conversion in the
-older `ui2api.py` misaligns on seed controls). Needed to drive example workflows
-headlessly.
+**The GGUF fork** (`Aero-Ex/ComfyUI-Trellis2-GGUF`) is installed with 45 nodes and 14 GB
+of models but its dequant produces padded tensors (to_qkv: 1632 vs 1536 columns) — a
+bug in that fork, not worth chasing now that the upstream path works.
 
 ## 3. Models installed
 
