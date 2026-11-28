@@ -207,6 +207,35 @@ workstation (or are queued to it through `gpu-queue`).
 `configs` 360 KB, `assets/materials` 276 MB, `docs` 3.2 MB — **~300 MB**. `tools/img23d` (8.7 GB) and
 `tools/train` (8.5 GB) are model weights and stay on the workstation.
 
+### 2f.1 Certified run — one unit generated and rendered on Longman (2026-11-28)
+
+The whole Blender chain was exercised on CT 101 with no workstation involvement:
+
+| Step | Command | Measured |
+|---|---|---|
+| Sync working set | `tools/blender`, `configs`, `assets/materials`, `assets/pbr_textures` | 281 MB |
+| Generate unit | `parametric_unit_generator.py --config configs/iron_directorate/iron_directorate_line_infantry.json` | **2.5 s** — 5,916 verts, 4 materials, 5 actions |
+| Render 8 directions | `render8.py` at 256², Cycles CPU, 32 samples | **9.9 s for all eight** |
+| Review copy | `~/bin/pull-renders.sh` → `~/Pictures/Renders/longman/` | 8 files landed |
+
+Evidence: `docs/evidence/longman_8dir_line_infantry_2026-11-28.jpg` (turnaround) and
+`docs/evidence/longman_unit_vs_reference_2026-11-28.jpg` (ours beside the DoW2 marine).
+
+**Trap paid for in this run:** `assets/materials/grimdark_materials.blend` references textures at
+`//../pbr_textures/<material>/…`. Syncing `assets/materials` without `assets/pbr_textures` renders every
+material **magenta** — the first render of this unit did exactly that. Sync both or expect missing textures.
+
+**Honest quality verdict: the machine works, the model does not yet meet the bar.** The parametric
+generator emits a block figure — floating domed pauldrons, no hands, a belt ring wider than the hips, legs
+that do not meet the torso, no held weapon in most views. Against the reference (left of the comparison
+image) it is not comparable. Measured against the DoW2 bar it also falls short on animation: **5 actions
+generated (idle, walk, attack, hurt, die) against 9 required by `glb_contract.py` and 31 in the corpus.**
+
+**What this proves and what it does not.** It proves the server can carry the entire production load —
+generation, 8-direction rendering, review delivery — with the workstation switched off. It does not prove
+the art is at the bar. The gap is the part library (`parametric_unit_generator.py` part construction and
+proportions), not the pipeline, the hardware or the renderer.
+
 ## 3. Models installed
 
 | File | Size | Licence | Note |
