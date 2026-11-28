@@ -10,19 +10,20 @@ Usage:
   blender -b --python equip_weapon.py -- --unit unit.glb --weapon weapon.glb \
       --bone hand_R --out out/unit_equipped.glb [--scale 0.5] [--offset 0,0,0]
 """
-import bpy, os, sys
+import bpy, math, os, sys
 from mathutils import Vector
 
 
 def args():
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     a = {"unit": None, "weapon": None, "bone": "hand_R", "out": "/tmp/equipped.glb",
-         "scale": 0.5, "offset": "0,0,0"}
+         "scale": 0.5, "offset": "0,0,0", "rot": "0,0,0"}
     for i, v in enumerate(argv):
         if v.startswith("--"):
             a[v[2:]] = argv[i + 1] if i + 1 < len(argv) else True
     a["scale"] = float(a["scale"])
     a["offset"] = tuple(float(x) for x in str(a["offset"]).split(","))
+    a["rot"] = tuple(math.radians(float(x)) for x in str(a["rot"]).split(","))
     return a
 
 
@@ -76,7 +77,14 @@ def main():
     weapon.scale = (s, s, s)
     bpy.context.view_layer.update()
 
-    hand = arm.matrix_world @ arm.pose.bones[a["bone"]].head
+    # orient the part along the bone so a held weapon points where the hand points
+    hand_bone = arm.pose.bones[a["bone"]]
+    weapon.rotation_mode = 'QUATERNION'
+    from mathutils import Euler
+    weapon.rotation_quaternion = ((arm.matrix_world @ hand_bone.matrix).to_quaternion()
+                                 @ Euler(a["rot"], 'XYZ').to_quaternion())
+    bpy.context.view_layer.update()
+    hand = arm.matrix_world @ hand_bone.head
     weapon.location = hand + Vector(a["offset"])
     bpy.context.view_layer.update()
 
