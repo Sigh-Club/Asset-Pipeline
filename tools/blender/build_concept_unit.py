@@ -59,11 +59,19 @@ def main():
     low = bpy.context.view_layer.objects.active
     low.name = "unit_low"
     t = time.time()
+    # planar dissolve first: merges coplanar faces and KEEPS hard-surface edges,
+    # which a pure collapse destroys (that is what melts armour into a blob)
+    m = low.modifiers.new("planar", 'DECIMATE')
+    m.decimate_type = 'DISSOLVE'
+    m.angle_limit = 0.09          # ~5 degrees
+    m.delimit = {'MATERIAL', 'SEAM'}
+    bpy.ops.object.modifier_apply(modifier=m.name)
+    planar_tris = tri_count(low)
     m = low.modifiers.new("dec", 'DECIMATE')
     m.decimate_type = 'COLLAPSE'
-    m.ratio = a["tris"] / max(tri_count(low), 1)
+    m.ratio = min(1.0, a["tris"] / max(planar_tris, 1))
     bpy.ops.object.modifier_apply(modifier=m.name)
-    print(f"[2] decimated to {tri_count(low)} tris in {time.time()-t:.1f}s")
+    print(f"[2] planar={planar_tris} -> {tri_count(low)} tris in {time.time()-t:.1f}s")
 
     # UV unwrap the low
     bpy.ops.object.select_all(action='DESELECT')
