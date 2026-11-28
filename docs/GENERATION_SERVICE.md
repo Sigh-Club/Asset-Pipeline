@@ -236,6 +236,44 @@ generation, 8-direction rendering, review delivery — with the workstation swit
 the art is at the bar. The gap is the part library (`parametric_unit_generator.py` part construction and
 proportions), not the pipeline, the hardware or the renderer.
 
+### 2f.2 Why generated limbs fuse — measured, and the pre-flight check
+
+**Measured 2026-11-28 on the generated line-infantry mesh:** `li_front.glb` (404,594 faces)
+is **one connected shell — 404,558 of 404,594 faces in a single component**, with two
+debris specks of 28 and 8 faces. The arms, the rifle and the torso are literally one
+surface.
+
+That is not a decimation or export defect. Image-to-3D reconstruction builds a single
+implicit volume: when the concept art shows the arms overlapping the chest, no view
+shows a gap, so the reconstruction fills the space and the limbs become part of the body.
+Nothing downstream can separate what the source never separated.
+
+**Consequence for the pipeline:** a unit generated from a concept drawn in a natural
+pose (rifle across the chest, arms against the body) will always look "merged" at the
+arms. Game studios avoid this by modelling in an A/T-pose for exactly this reason — it
+is a modelling convention, not a stylistic choice.
+
+**Ways out, in order of cost:**
+1. Concept sheets for 3D must be drawn in an **A-pose with limbs clear of the body**
+   (front/side/back consistent). Then the reconstruction has evidence of the gap.
+2. Separate the parts after reconstruction (cut + solidify) — scriptable, but it is
+   repair work.
+3. Model the unit as parts (the `UNIT_KIT_METHODOLOGY.md` route).
+
+**Pre-flight check before presenting a unit (add to the review ritual):**
+
+```
+blender -b --python islands.py -- <generated>.glb     # one shell => limbs will be fused
+```
+
+One dominant component means "expect merged limbs; do not present as final". More than
+one component means the reconstruction kept parts separate.
+
+**Not a bug, but it looked like one:** Blender's glTF *importer* adds an `Icosphere`
+bone-display object when loading a skinned GLB. It is not in the file — parsing the GLB
+JSON shows exactly one mesh (`geometry_0.001`). Judge exports by the JSON, not by what
+the importer shows.
+
 ## 3. Models installed
 
 | File | Size | Licence | Note |

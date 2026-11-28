@@ -113,10 +113,20 @@ def main():
     for img in bpy.data.images:
         if img.name in ("ao", "normal") and img.has_data:
             img.pack()
-    # remove the dense bake source: it must not ship
-    for o in list(bpy.context.scene.objects):
-        if o.type == 'MESH' and o is not unit:
-            bpy.data.objects.remove(o, do_unlink=True)
+    # only the unit mesh and the armature may ship — sweep bpy.data, not the scene,
+    # because the reference GLB ships a helper 'Icosphere' that survives scene removal
+    for o in list(bpy.data.objects):
+        if o is unit or o is arm:
+            continue
+        bpy.data.objects.remove(o, do_unlink=True)
+    for me in list(bpy.data.meshes):
+        if me.users == 0:
+            bpy.data.meshes.remove(me)
+    remaining = [(o.name, o.type) for o in bpy.context.scene.objects]
+    print(f"[clean] scene now: {remaining}")
+    meshes = [o for o in bpy.context.scene.objects if o.type == 'MESH']
+    if len(meshes) != 1 or meshes[0] is not unit:
+        raise SystemExit(f"ERROR: expected exactly one mesh, found {[m.name for m in meshes]}")
 
     # origin at the feet, centred on X/Z
     bpy.context.view_layer.update()
@@ -138,6 +148,18 @@ def main():
             except Exception as exc:  # noqa: BLE001
                 print(f"[rig] skipped action {act.name}: {exc}")
         print(f"[rig] attached {len(ref_actions)} clip(s) as NLA tracks")
+
+    # bone custom shapes (icospheres from the reference rig) get exported as stray meshes
+    for pb in arm.pose.bones:
+        if pb.custom_shape is not None:
+            pb.custom_shape = None
+    arm.data.display_type = 'OCTAHEDRAL'
+
+    # purge orphaned data: the reference GLB leaves an unused Icosphere datablock
+    # behind, and the glTF exporter ships it as a stray mesh
+    for _ in range(3):
+        bpy.ops.outliner.orphans_purge(do_local_ids=True, do_linked_ids=True, do_recursive=True)
+    print(f"[clean] datablocks: meshes={len(bpy.data.meshes)} objects={len(bpy.data.objects)}")
 
     os.makedirs(os.path.dirname(a["out"]) or ".", exist_ok=True)
     bpy.ops.object.select_all(action='DESELECT')
