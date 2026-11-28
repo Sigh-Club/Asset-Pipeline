@@ -93,19 +93,49 @@ Follow this and the result will be in-band:
 8. **Equip it with data**, not by re-modelling: a unit's wargear list names part IDs, and
    the assembler resolves them. That is how `render_models` works in the shipped files.
 
+## 5b. Modern real-world references — our concept art uses modern weapons, not 40k
+
+The IoA line-infantry sheet shows a modern tactical soldier: plate carrier, camo
+trousers, helmet, and a **modern assault rifle**, not a bolter. So the reference set for
+*shapes* must be modern military, while the shipped games remain the reference for
+*structure and budgets*.
+
+Sources, in order of usefulness:
+
+| Source | What it gives | Licence | Friction |
+|---|---|---|---|
+| **Quaternius — Ultimate Guns Pack** (40 guns, FBX/OBJ/Blend) | real-world types: AK-pattern, M4-pattern, pistols, revolvers, shotguns, snipers, SMG, minigun | **CC0** — free for commercial use | none; direct Blender import |
+| Kenney — Weapon Pack | low-poly weapons, same era fidelity | **CC0** | none |
+| Sketchfab CC0 filter | specific real weapons (SCAR, MP5, SVD) | CC0 per asset | account needed |
+| **CS2 / CS:GO** via Blender Source Tools | the most accurate real-world proportions (AK-47, M4A4, AWP, Deagle, MP9) | Valve asset terms (fine as *reference*) | needs `io_scene_valvesource`, MDL/VMT handling |
+| XCOM 2 (already extracted) | **buildings only** in our import — environment reference, not weapons | — | none |
+
+**Consequence for the family list:** our families are modern, not 40k. A bolter/chainsword
+family is still allowed (it is our setting's flavour), but the default roster should be
+built from modern silhouettes: rifle, carbine, SMG, DMR, shotgun, pistol, LMG, launcher,
+knife, machete, sledge.
+
+The CC0 packs are also legal base meshes: CC0 imposes no attribution and no share-alike,
+so a Quaternius gun can be imported, reshaped to our silhouette and retextured as our own
+part without any licence obligation.
+
 ## 6. What we build for IoA
 
 Start with the families the roster actually needs, in this order:
 
-| Family | Reference analogue | Budget |
-|---|---|---|
-| `rifle_common` | `bolter_common` | ≤ 200 tris |
-| `pistol_common` | `bolt_pistol_common` | ≤ 160 |
-| `heavy_stubber` | `chaos_heavy_bolter_common` | ≤ 430 |
-| `cannon` | `chaos_autocannon_common` | ≤ 430 |
-| `chain_blade` | `chainsword_common` | ≤ 270 |
-| `power_maul` | `doublehand_mace_common` | ≤ 270 |
-| `thunder_hammer` | (no direct analogue) | ≤ 270 |
+| Family | Modern reference shape | Structural analogue | Budget |
+|---|---|---|---|
+| `rifle_common` | AK/M4-pattern assault rifle | `bolter_common` | ≤ 200 tris |
+| `carbine_short` | short-barrelled carbine | `bolter_common` | ≤ 190 |
+| `smg` | MP5/UMP-class | `bolt_pistol_common` scaled | ≤ 180 |
+| `dmr` | SVD/M14-class | `bolter_rare` | ≤ 230 |
+| `shotgun` | pump/auto shotgun | `combi_flamer_common` | ≤ 220 |
+| `pistol_common` | service pistol | `bolt_pistol_common` | ≤ 160 |
+| `lmg` | SAW/M249-class | `chaos_heavy_bolter_common` | ≤ 430 |
+| `launcher` | RPG/grenade launcher | `chaos_missile_launcher_common` | ≤ 300 |
+| `knife` | combat knife | `chainsword_common` | ≤ 120 |
+| `machete` | cleaver/machete | `chain_axe_common` | ≤ 180 |
+| `sledge` | sledge/thunder-hammer shape | `doublehand_mace_common` | ≤ 270 |
 | `helmet_common` / `_rare` / `_epic` | `chaos_marine_common/rare/epic` | ≤ 950 |
 | `chest_common` / `_rare` / `_epic` | same | ≤ 2,500 |
 | `pack_common` | `chaos_marine_backpack_common` | ≤ 310 |
