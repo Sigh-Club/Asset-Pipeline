@@ -173,11 +173,18 @@ def main() -> int:
             # this custom pipeline then mixes devices (measured: "weight is on cuda:0,
             # different from other tensors on cpu"). CPU-resident is slow but correct, and
             # slow is acceptable for a batch texture bake.
-            offloaded = 0 if not os.environ.get('PAINT_OFFLOAD') else 0
+            # 'seq' = enable_sequential_cpu_offload (submodule granularity, designed for
+            # cards this small); 'model' = enable_model_cpu_offload; unset = CPU-resident.
+            mode = os.environ.get('PAINT_OFFLOAD', '')
+            offloaded = 0
             for name in ('multiview_model', 'super_model'):
                 m = pipe.models.get(name)
                 inner = getattr(m, 'pipeline', None) or m
-                fn = getattr(inner, 'enable_model_cpu_offload', None) if os.environ.get('PAINT_OFFLOAD') else None
+                fn = None
+                if mode == 'seq':
+                    fn = getattr(inner, 'enable_sequential_cpu_offload', None)
+                elif mode == 'model':
+                    fn = getattr(inner, 'enable_model_cpu_offload', None)
                 if fn is None:
                     continue
                 try:

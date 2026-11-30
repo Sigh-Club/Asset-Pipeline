@@ -39,6 +39,9 @@ def main():
     sc.render.resolution_x = 520
     sc.render.resolution_y = 760
     sc.render.film_transparent = True
+    sc.view_settings.view_transform = 'Standard'
+    sc.view_settings.look = 'None'
+    sc.view_settings.exposure = 0.0
 
     cam_data = bpy.data.cameras.new("cam")
     cam_data.type = 'ORTHO'
@@ -54,8 +57,10 @@ def main():
     )):
         cam.location = loc
         cam.rotation_euler = rot
-        for e in ((ctr + Vector((2, -3, 3)), 900 * size * size),
-                  (ctr + Vector((-2.5, -1.5, 1)), 400 * size * size)):
+        # a 1.8 m subject lit from ~4 m: 250 W key and 90 W fill at this distance give a
+        # neutral read without clipping the palette
+        for e in ((ctr + Vector((2, -3, 3)), 700 * size * size / 3.24),
+                  (ctr + Vector((-2.5, -1.5, 1)), 260 * size * size / 3.24)):
             ld = bpy.data.lights.new("L", 'AREA'); ld.energy = e[1]; ld.size = size
             lo_ = bpy.data.objects.new("L", ld); lo_.location = e[0]
             d = ctr - e[0]

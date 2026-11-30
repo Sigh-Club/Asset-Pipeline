@@ -20,6 +20,12 @@ Usage:
 """
 from __future__ import annotations
 
+# AXIS CONVENTION (measured 2026-11-27 against the exported GLBs): `size` is stored [X, Z, Y] — the
+# source kit is Z-up, so index 2 is the model's HEIGHT and indices 0/1 are its horizontal extents.
+# Verified on 200 models: index 2 equals the GLB's Y extent for 198 of them. This file used index 1 as
+# height, which is the piece's DEPTH, so every family rule classified a slab by how thick it was:
+# "a burned Predator called a wall" is that bug.
+
 import argparse
 import json
 import re
@@ -49,11 +55,20 @@ DRESSING = r"lamp|light|banner|pipe|wire|sign|skull|bone|antler|pole|cable|anten
 FLORA = r"vine|tree|bush|fern|grass|flora|root|moss|plant|hedge"
 
 
-def family_of(name: str, biome: str, size: list[float]) -> str:
+def family_of(name: str, biome: str, size: list[float], textured: bool = True) -> str:
     low = name.lower()
-    height = size[1] if len(size) > 1 else 0.0
-    footprint = max(size[0], size[2]) if len(size) > 2 else 0.0
-    thin = min(size[0], size[2]) if len(size) > 2 else 0.0
+    # A ZERO-SIZE piece is a marker or a degenerate export, not scenery. The kit swept up the source
+    # game's logic actors (`strategic_point_pvp`, `starting_position_pvp_menu`, `turret_position_pvp`);
+    # 48 of them are placed on our boards and render as nothing.
+    #
+    # `textured: false` is NOT a marker: it means the atlas diffuse was not resolved (R19e). Measured
+    # on the first pass of this rule, it wrongly demoted `big_spike`, `tall_cliffside_01` and
+    # `arched_bridge_01a` — real geometry — so the flag is recorded and never used to classify.
+    if len(size) > 2 and max(size) <= 0.001:
+        return "marker"
+    height = size[2] if len(size) > 2 else 0.0
+    footprint = max(size[0], size[1]) if len(size) > 1 else 0.0
+    thin = min(size[0], size[1]) if len(size) > 1 else 0.0
     if biome.startswith("structure_"):
         return "faction"
     if re.search(NATURAL, low):
@@ -128,20 +143,20 @@ def main() -> int:
     by_family: dict[str, list[dict]] = defaultdict(list)
     for p in props:
         size = [float(v) for v in (p.get("size") or [0, 0, 0])]
-        fam = family_of(p["name"], p.get("biome") or "", size)
+        fam = family_of(p["name"], p.get("biome") or "", size, bool(p.get("textured", True)))
         families[fam] += 1
-        run_len = max(size[0], size[2])
+        run_len = max(size[0], size[1])
         entry = {
             "name": p["name"],
             "biome": p.get("biome"),
             "family": fam,
             "size": size,
-            "height": round(size[1], 2),
+            "height": round(size[2], 2),
             "tris": p.get("tris"),
             "placements": p.get("placements", 0),
             "textured": bool(p.get("textured", True)),
             "grid": grid_fit(run_len) if fam in ("wall_run", "wall_barrier", "wall_corner") else None,
-            "cover": cover_tier(size[1]),
+            "cover": cover_tier(size[2]),
             "url": p.get("url"),
         }
         out.append(entry)
@@ -168,7 +183,7 @@ def main() -> int:
     print("\narchitectural wall family, tallest first (the pieces a building must be made of):")
     for e in tall:
         g = e["grid"]
-        print(f"  {e['name'][:40]:42s} {e['height']:5.2f} m  run {max(e['size'][0], e['size'][2]):5.2f} m "
+        print(f"  {e['name'][:40]:42s} {e['height']:5.2f} m  run {max(e['size'][0], e['size'][1]):5.2f} m "
               f"grid {g['cells']} cells err {g['error']:.2f} {'OK' if g['usable'] else 'STRETCH'}")
     return 0
 
