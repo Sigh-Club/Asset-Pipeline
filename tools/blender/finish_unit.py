@@ -94,12 +94,28 @@ def main():
     arm = cu.armature()
     meshes = [o for o in bpy.context.scene.objects if o.type == 'MESH' and len(o.vertex_groups) > 0]
 
-    # ---- 1. ground the unit: feet on z=0, centred on x/y -------------------
+    # ---- 1. normalise to spec height, ground, centre ----------------------
     pts = []
     for ob in meshes:
         pts += [ob.matrix_world @ Vector(c) for c in ob.bound_box]
     lo = Vector((min(p.x for p in pts), min(p.y for p in pts), min(p.z for p in pts)))
     hi = Vector((max(p.x for p in pts), max(p.y for p in pts), max(p.z for p in pts)))
+    # upstream drift (MPFB's rigged human is not 1.80 m) must not leak into the shipped
+    # asset: scale the whole unit to the spec height before grounding
+    raw_h = hi.z - lo.z
+    if abs(raw_h - cu.NOMINAL_HEIGHT_M) > 0.02:
+        k = cu.NOMINAL_HEIGHT_M / raw_h
+        for ob in [arm] + meshes:
+            if ob.parent is None:
+                ob.scale = tuple(v * k for v in ob.scale)
+                ob.location = tuple(v * k for v in ob.location)
+        bpy.context.view_layer.update()
+        pts = []
+        for ob in meshes:
+            pts += [ob.matrix_world @ Vector(c) for c in ob.bound_box]
+        lo = Vector((min(p.x for p in pts), min(p.y for p in pts), min(p.z for p in pts)))
+        hi = Vector((max(p.x for p in pts), max(p.y for p in pts), max(p.z for p in pts)))
+        print(f"[finish] rescaled {raw_h:.2f} m -> {hi.z - lo.z:.2f} m (spec {cu.NOMINAL_HEIGHT_M})")
     shift = Vector((-(lo.x + hi.x) * 0.5, -(lo.y + hi.y) * 0.5, -lo.z))
     for ob in [arm] + meshes:
         if ob.parent is None:
