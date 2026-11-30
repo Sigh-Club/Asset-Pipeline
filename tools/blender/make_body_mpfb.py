@@ -167,6 +167,137 @@ def main():
         mod.object = arm
         print(f"[mpfb] bound to {arm.name}")
 
+        print(f"[mpfb] bound to {arm.name}")
+
+        # Hybrid blend. Measured: the shoulder collapses 91 edges under a 75-degree raise
+        # where the reference asset collapses none, and the hip 15 where the reference does 6.
+        # Smoothing the authored weights there barely helped (57 -> 55). So take the heat
+        # solve's weights inside those joint regions and blend them with the authored ones
+        # through a smooth proximity mask, which is the sequence the model recommended.
+        import mathutils
+        joints = {}
+        for b in ("upperarm_L", "upperarm_R", "thigh_L", "thigh_R"):
+            bone = arm.data.bones.get(b)
+            if bone:
+                joints[b] = arm.matrix_world @ bone.head_local
+        radius = 0.34
+
+        heat = human.copy()
+        heat.data = human.data.copy()
+        heat.name = "body_heat_tmp"
+        bpy.context.scene.collection.objects.link(heat)
+        for vg in list(heat.vertex_groups):
+            heat.vertex_groups.remove(vg)
+        # Bone-heat refuses this decimated mesh ("failed to find solution"), so the blend
+        # source is the distance solver instead - the one that measured 5/6 earlier.
+        deform = ["pelvis", "spine_01", "spine_02", "spine_03", "chest", "neck", "head",
+                  "clavicle_L", "upperarm_L", "lowerarm_L", "hand_L",
+                  "clavicle_R", "upperarm_R", "lowerarm_R", "hand_R",
+                  "thigh_L", "shin_L", "foot_L", "toe_L",
+                  "thigh_R", "shin_R", "foot_R", "toe_R"]
+        segs = {}
+        for n in deform:
+            b = arm.data.bones.get(n)
+            if b:
+                segs[n] = (arm.matrix_world @ b.head_local, arm.matrix_world @ b.tail_local)
+        hg = {n: heat.vertex_groups.new(name=n) for n in segs}
+        heat_ok = 0
+        for v in heat.data.vertices:
+            p = heat.matrix_world @ v.co
+            ds = []
+            for n, (h0, t0) in segs.items():
+                ab = t0 - h0
+                den = ab.dot(ab)
+                tt = 0.0 if den < 1e-9 else max(0.0, min(1.0, (p - h0).dot(ab) / den))
+                ds.append(((p - (h0 + ab * tt)).length, n))
+            ds.sort()
+            near = ds[:2]
+            ws = [(1.0 / max(d, 1e-4) ** 2, n) for d, n in near]
+            tot = sum(w for w, _ in ws) or 1.0
+            for w, n in ws:
+                hg[n].add([v.index], w / tot, 'REPLACE')
+            heat_ok += 1
+        print(f"[mpfb] distance solve for blending: {heat_ok}/{len(heat.data.vertices)} weighted")
+
+        if heat_ok >= len(heat.data.vertices) * 0.5:
+            names = {vg.index: vg.name for vg in human.vertex_groups}
+            hnames = {vg.index: vg.name for vg in heat.vertex_groups}
+            bones = {b.name for b in arm.data.bones}
+            blended = 0
+            for v in human.data.vertices:
+                p = human.matrix_world @ v.co
+                m = 0.0
+                for c in joints.values():
+                    d = (p - c).length
+                    if d < radius:
+                        # smoothstep falloff so the blend reaches zero at the boundary and
+                        # cannot leave a weight discontinuity
+                        t = 1.0 - d / radius
+                        # bias toward the solver weights in the joint region: the authored
+                        # skin holds the deltoid on the clavicle, which collapses under a raise
+                        m = max(m, min(1.0, 1.35 * (t * t * (3 - 2 * t))))
+                if m <= 0.02:
+                    continue
+                auth_w = {names[g.group]: g.weight for g in v.groups
+                          if names.get(g.group) in bones}
+                hv = heat.data.vertices[v.index]
+                h = {hnames[g.group]: g.weight for g in hv.groups
+                     if hnames.get(g.group) in bones}
+                mix = {}
+                for k in set(auth_w) | set(h):
+                    mix[k] = (1 - m) * auth_w.get(k, 0.0) + m * h.get(k, 0.0)
+                top = sorted(mix.items(), key=lambda kv: -kv[1])[:4]
+                tot = sum(w for _, w in top) or 1.0
+                for k in set(auth_w) | set(h):
+                    vg = human.vertex_groups.get(k)
+                    if vg:
+                        vg.remove([v.index])
+                for k, w in top:
+                    vg = human.vertex_groups.get(k) or human.vertex_groups.new(name=k)
+                    vg.add([v.index], w / tot, 'REPLACE')
+                blended += 1
+            print(f"[mpfb] blended heat weights into {blended} shoulder/hip vertices")
+            bpy.ops.object.select_all(action='DESELECT')
+            human.select_set(True)
+            bpy.context.view_layer.objects.active = human
+            bpy.ops.object.vertex_group_limit_total(limit=4)
+            bpy.ops.object.vertex_group_normalize_all(lock_active=False)
+        bpy.data.objects.remove(heat, do_unlink=True)
+
+        # Targeted smoothing. Measured: the calibrated stress test fails on collapsed edges
+        # at the shoulder (57 vs 4 allowed) and the hip (27 vs 12). Smoothing the authored
+        # weights inside those joint regions only - not globally, which pulled leg weight
+        # onto the pelvis and made the knees worse - is the first fix to try.
+        from mathutils import Vector as _V
+        regions = ("upperarm_L", "upperarm_R", "clavicle_L", "clavicle_R",
+                   "thigh_L", "thigh_R")
+        centres = []
+        for b in regions:
+            bone = arm.data.bones.get(b)
+            if bone:
+                centres.append(arm.matrix_world @ bone.head_local)
+        radius = 0.20
+        sel = [v.index for v in human.data.vertices
+               if any(((human.matrix_world @ v.co) - c).length < radius for c in centres)]
+        if sel:
+            bpy.ops.object.select_all(action='DESELECT')
+            human.select_set(True)
+            bpy.context.view_layer.objects.active = human
+            bpy.ops.object.mode_set(mode='EDIT')
+            bpy.ops.mesh.select_all(action='DESELECT')
+            bpy.ops.object.mode_set(mode='OBJECT')
+            for i in sel:
+                human.data.vertices[i].select = True
+            bpy.ops.object.mode_set(mode='WEIGHT_PAINT')
+            human.data.use_paint_mask_vertex = True
+            bpy.ops.object.vertex_group_smooth(group_select_mode='ALL', factor=0.5, repeat=3)
+            human.data.use_paint_mask_vertex = False
+            bpy.ops.object.mode_set(mode='OBJECT')
+            bpy.ops.object.vertex_group_limit_total(limit=4)
+            bpy.ops.object.vertex_group_normalize_all(lock_active=False)
+            print(f"[mpfb] smoothed weights in {len(sel)} joint-region vertices "
+                  f"(radius {radius} m)")
+
     os.makedirs(os.path.dirname(a["out"]) or ".", exist_ok=True)
     bpy.ops.object.select_all(action='SELECT')
     bpy.ops.export_scene.gltf(filepath=a["out"], export_format='GLB',

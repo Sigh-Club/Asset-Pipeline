@@ -94,11 +94,18 @@ def main():
         if e is None:
             continue
         delta = (e.head - target).length
-        direction = (e.tail - e.head).copy()
-        roll = e.roll
+        length = (e.tail - e.head).length
+        # align DIRECTION and ROLL to MPFB as well as the pivot. Weights are authored against
+        # a specific bone axis: rotating about a different axis shears the deltoid and the
+        # hip, which is what the stress test measured as collapsed edges at a 75-degree raise.
+        mb = mpfb.data.bones.get(PAIRS[name])
+        mdir = ((mpfb.matrix_world.to_3x3() @ mb.matrix_local.to_3x3()).col[1]).normalized()
+        dir_local = (inv.to_3x3() @ mdir).normalized()
         e.head = target
-        e.tail = target + direction   # same length and direction: only the pivot moves
-        e.roll = roll
+        e.tail = target + dir_local * length
+        e.roll = 0.0
+        e.align_roll((inv.to_3x3() @ (mpfb.matrix_world.to_3x3()
+                                      @ mb.matrix_local.to_3x3()).col[2]).normalized())
         report.append({"bone": name, "moved_cm": round(delta * 100, 2)})
         moved += 1
 
