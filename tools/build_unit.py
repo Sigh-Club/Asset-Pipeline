@@ -25,10 +25,15 @@ import datetime
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 
-BLENDER = "/opt/blender-5.1.0-linux-x64/blender"
+BLENDER = os.environ.get("BLENDER") or next(
+    (p for p in (shutil.which("blender"), "/usr/local/bin/blender",
+                 "/opt/blender-5.1.0-linux-x64/blender", "/opt/blender/blender")
+     if p and os.path.exists(p)),
+    "/usr/local/bin/blender")
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOOLS = os.path.join(HERE, "blender")
 REPO = os.path.dirname(HERE)
@@ -95,6 +100,15 @@ def main():
     ap.add_argument("--failures-dir", default=os.path.join(REPO, "reports", "failures"),
                     help="where a failed stage's evidence is written")
     a = ap.parse_args()
+    # The defaults name the Longman working set. On the workstation they do not exist, and a
+    # missing input used to surface as a Blender traceback from stage 1 (docs/TRAPS.md).
+    missing = [f"{flag}={path}" for flag, path in
+               (("--source", a.source), ("--rig", a.rig), ("--parts", a.parts))
+               if not os.path.exists(path)]
+    if missing:
+        print("build_unit: input not found — pass the paths for this machine:\n  "
+              + "\n  ".join(missing))
+        return 2
     os.makedirs(a.out, exist_ok=True)
     p = lambda name: os.path.join(a.out, name)
 
@@ -157,8 +171,8 @@ def main():
         print(f"  {'PASS' if s['ok'] else 'FAIL'}  {s['stage']}"
               + (f"  ({', '.join(s['gate_failures'])})" if s["gate_failures"] else ""))
     print(f"\n{'BUILD OK' if report['ok'] else 'BUILD FAILED'} -> {p('build_report.json')}")
-    sys.exit(0 if report["ok"] else 1)
+    return 0 if report["ok"] else 1
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

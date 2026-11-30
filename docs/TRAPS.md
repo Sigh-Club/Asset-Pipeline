@@ -87,3 +87,4 @@ rg -i "knees collapse|still boxes|see-through" docs/TRAPS.md
 | TRELLIS 2 OOM on the 8 GB card | VRAM ceiling shared with the desktop | one GPU job at a time, profile gate | GATED — `tools/gpu_policy.py` |
 | Longman renders 6× slower | EEVEE falls back to software EGL on CT 101 | Cycles CPU on Longman | UNGATED |
 | `gemini-img` fails behind the web UI | transport and cookie handling | seed a real profile, drive it over CDP | UNGATED |
+| The build dies before its first stage | the tool defaults are the other machine's: Blender at `/opt/blender-5.1.0-linux-x64/blender`, inputs under `/opt/ioa` | resolve Blender from `$BLENDER` then PATH; validate inputs before the first stage and name the missing path | GATED — `tools/build_unit.py` |
