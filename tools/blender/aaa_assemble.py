@@ -53,6 +53,10 @@ _ap.add_argument('--id', required=True)
 _ap.add_argument('--high', help='high-poly source for per-part normal/AO bakes')
 _ap.add_argument('--library', help='PBR material library .blend (supplies albedo detail)')
 _ap.add_argument('--faction', help='library faction prefix, e.g. iron_directorate')
+_ap.add_argument('--authored-albedo',
+                 help='directory of shipped, hand-painted textures (e.g. assets/materials/dow_source). '
+                      'These supply COHERENT colour — the actual painted Guardsman armour — which is '
+                      'what makes an asset read as finished rather than as a collage of library tiles')
 _ap.add_argument('--views', help='directory holding front/back/left/right reference views; '
                                  'when given, the albedo is PROJECTED from the concept instead of '
                                  'composited from the atlas (reference-driven texturing)')
@@ -101,6 +105,17 @@ SOCKETS = {
 # the gate named, but it also removes the concept's gold shoulder trim and the cloth's camo
 # variation — the render goes flat grey. Colour identity wins, so desaturation is off and the
 # luminance flatten (which fixed the specular defect) does the work alone.
+# Authored (shipped) texture per slot. These are the real painted art for this faction; they are
+# low resolution (256-512) but coherent, which is the property that reads as "complete".
+# Only where the shipped art matches the slot. The gate's critical defect was "armour plates
+# textured in muddy grey/brown camo instead of solid matte dark blue": cadian_armour is a CAMO
+# texture, so it belongs on the trousers (underlayer), not on the plates. The plates keep the
+# tinted library albedo, which is solid navy — the concept's actual colour.
+SLOT_AUTHORED = {
+    'underlayer': 'cadian_armour',      # camo fatigues — the shipped art is exactly this
+    'metal_trim': 'orig_ig_kit',        # webbing, straps, kit
+}
+
 SLOT_DESAT = {
     'armour_primary': 0.0, 'armour_secondary': 0.0,
     'metal_trim': 0.0, 'underlayer': 0.0,
@@ -259,6 +274,17 @@ def main() -> int:
     # from the resampled atlas. Multiplying them is the honest substitute for an artist
     # authoring a 4K albedo: the library carries rivets, wear and panel linework that a
     # 2048 palette atlas simply does not contain (docs/ASSEMBLY_MODEL.md §7.2b).
+    authored = {}
+    if a.authored_albedo:
+        adir = Path(a.authored_albedo)
+        for slot, stem in SLOT_AUTHORED.items():
+            f = adir / f'{stem}.png'
+            if f.exists():
+                img = bpy.data.images.load(str(f))
+                img.name = f'authored_{stem}'
+                authored[slot] = img
+        log(f'authored textures loaded for: {sorted(authored)}')
+
     lib_albedo = {}
     if a.library and a.faction:
         wanted = {f'IOA_{a.faction}__{p.material_slots[0].material.name.split(".")[0]}'
@@ -410,7 +436,48 @@ def main() -> int:
                         log(f'{slot}: tint failed ({type(e).__name__}); using atlas albedo')
                     # a projected albedo IS the colour authority: multiplying the
                     # library over it desaturates the design's own colours
-                    if lib_img and tint and not projected:
+                    auth_img = authored.get(slot)
+                    if auth_img is not None:
+                        # authored colour (coherent) x library detail (desaturated) — the
+                        # library supplies grain and wear, the shipped art supplies the
+                        # actual painted design
+                        coord_a = nt.nodes.new('ShaderNodeTexCoord')
+                        map_a = nt.nodes.new('ShaderNodeMapping')
+                        map_a.inputs['Scale'].default_value = (2.0, 2.0, 2.0)
+                        nt.links.new(coord_a.outputs['Object'], map_a.inputs['Vector'])
+                        atx = nt.nodes.new('ShaderNodeTexImage')
+                        atx.image = auth_img
+                        atx.projection = 'BOX'
+                        atx.projection_blend = 0.15
+                        nt.links.new(map_a.outputs['Vector'], atx.inputs['Vector'])
+                        # blend the unit's own hue over the authored pattern so the plate
+                        # reads navy rather than pure Cadian camo, while keeping the
+                        # authored design (the property that makes it look finished)
+                        if tint:
+                            mix_t = nt.nodes.new('ShaderNodeMixRGB')
+                            mix_t.blend_type = 'MULTIPLY'
+                            mix_t.inputs['Fac'].default_value = 0.55
+                            nt.links.new(atx.outputs['Color'], mix_t.inputs['Color1'])
+                            mix_t.inputs['Color2'].default_value = (*tint, 1.0)
+                            tinted = mix_t.outputs['Color']
+                        else:
+                            tinted = atx.outputs['Color']
+                        if lib_img:
+                            ltex2 = nt.nodes.new('ShaderNodeTexImage')
+                            ltex2.image = lib_img
+                            ltex2.projection = 'BOX'
+                            ltex2.projection_blend = 0.12
+                            nt.links.new(map_a.outputs['Vector'], ltex2.inputs['Vector'])
+                            m2 = nt.nodes.new('ShaderNodeMixRGB')
+                            m2.blend_type = 'MULTIPLY'
+                            m2.inputs['Fac'].default_value = 0.30
+                            nt.links.new(tinted, m2.inputs['Color1'])
+                            nt.links.new(ltex2.outputs['Color'], m2.inputs['Color2'])
+                            nt.links.new(m2.outputs['Color'], bsdf.inputs['Base Color'])
+                        else:
+                            nt.links.new(tinted, bsdf.inputs['Base Color'])
+                        log(f'{slot}: authored texture {auth_img.name} x library detail')
+                    elif lib_img and tint and not projected:
                         coord = nt.nodes.new('ShaderNodeTexCoord')
                         mapping = nt.nodes.new('ShaderNodeMapping')
                         mapping.inputs['Scale'].default_value = (6.0, 6.0, 6.0)

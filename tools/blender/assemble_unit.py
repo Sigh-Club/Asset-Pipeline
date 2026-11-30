@@ -1,61 +1,39 @@
 #!/usr/bin/env python3
-"""assemble_unit.py — fit the part library onto a body and bind the kit to the rig.
+"""assemble_unit.py — build the unit from the part library, bound to real bones.
 
-Facts this script is built on (each one learned by measurement, see docs):
+This version replaces the hand-tuned placement with the shared contract in
+`coordinate_utils.py`: every part is placed at a named socket and bound rigidly (weight 1.0)
+to the bone that socket resolves to. Hard-surface armour does not deform, so one bone per
+part is the correct answer — not a smooth weight across four bones.
 
-* The glTF armature's bone heads are not in the mesh's transform space, so bone maths is
-  not a usable source of positions.
-* This body is bound mostly to a `neutral_bone` catch-all and has no foot/shin groups, so
-  only some limbs have usable vertex clusters: head, chest, spine, pelvis, upperarm and
-  hands do; feet and shins do not.
-* A part authored against a nominal figure will not fit an arbitrary body, so each part is
-  rescaled to its real-world size at this body's height.
+`assembly_tests.py` is the acceptance gate for this script. Run it on the output; it checks
+height, facing, symmetry, socket proximity, vertical order, binding and bone-follow.
 
-Placement is therefore hybrid: cluster anchor where the body gives one, metric fraction of
-body height where it does not. Each part also states which of its own faces attaches
-(bottom / top / centre) and how it must be rotated.
-
-  blender -b --python assemble_unit.py -- --body base_body.glb --parts out/parts --out unit.glb
+  blender -b --python assemble_unit.py -- --body body_bound.glb --parts out/parts --out unit.glb
 """
 import bpy, json, math, os, sys
 from mathutils import Vector, Euler
 
-# part: dict(
-#   size   metric size at 1.80 m body (w, d, h)
-#   anchor ("cluster", bone) or ("metric", (x, y, z) fractions of body height)
-#   face   which face of the part meets the anchor: centre | bottom | top | inner | outer
-#   off    fine offset in metres at 1.80 m, added after alignment
-#   rot    rotation xyz degrees
-# )
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import coordinate_utils as cu
+
+# part -> (socket, metric size at 1.80 m, (right, forward, up) offset in metres, rot deg,
+#          mirror side)
 PARTS = {
-    # offsets are body-relative: (right, forward, up) in metres at 1.80 m
-    # cluster centres on this body: head z 0.65, neck 0.57, chest 0.46, spine_02 0.34,
-    # pelvis 0.17, thigh 0.13, upperarm (+-0.13, 0.47), hands (+-0.48, 0.20), feet at the
-    # bbox floor -0.89. Sizes below are fitted to those, not to a nominal figure.
-    "helm": dict(size=(0.25, 0.27, 0.25), anchor=("cluster", "head"),
-                 face="centre", off=(0, 0.005, 0.03), rot=(0, 0, 0)),
-    "cuirass": dict(size=(0.40, 0.28, 0.38), anchor=("cluster", "chest"),
-                    face="centre", off=(0, 0.0, 0.0), rot=(0, 0, 0)),
-    "backpack": dict(size=(0.32, 0.18, 0.36), anchor=("cluster", "chest"),
-                     face="centre", off=(0, -0.14, 0.02), rot=(0, 0, 0)),
-    "belt": dict(size=(0.34, 0.26, 0.11), anchor=("cluster", "pelvis"),
-                 face="centre", off=(0, 0.0, 0.03), rot=(0, 0, 0)),
-    "servo_ring": dict(size=(0.38, 0.28, 0.09), anchor=("cluster", "pelvis"),
-                       face="centre", off=(0, 0.0, 0.10), rot=(0, 0, 0)),
-    "pauldron_1": dict(size=(0.20, 0.22, 0.15), anchor=("cluster", "upperarm_L"),
-                       face="centre", off=(0.03, 0.0, 0.05), rot=(0, 0, 0)),
-    "pauldron_-1": dict(size=(0.20, 0.22, 0.15), anchor=("cluster", "upperarm_R"),
-                        face="centre", off=(-0.03, 0.0, 0.05), rot=(0, 0, 0)),
-    "boot": dict(size=(0.14, 0.30, 0.17), anchor=("metric", (0.050, -0.02, 0.055)),
-                 face="centre", off=(0, 0, 0), rot=(0, 0, 0)),
-    "glove": dict(size=(0.13, 0.12, 0.22), anchor=("cluster", "hand_L"),
-                  face="centre", off=(0, 0, 0), rot=(0, 0, 0)),
-    "knee": dict(size=(0.15, 0.14, 0.15), anchor=("metric", (0.045, -0.02, 0.30)),
-                 face="centre", off=(0, 0, 0), rot=(0, 0, 0)),
-    # the rifle's long axis is its local Z, so it is laid forward to be held
-    "rifle_suppressed": dict(size=(0.08, 0.27, 0.99), anchor=("cluster", "hand_R"),
-                             face="centre", off=(0, 0.18, 0.0), rot=(90, 0, 0)),
+    "helm":             ("helm",       (0.25, 0.27, 0.25), (0.000, 0.005, 0.03), (0, 0, 0), None),
+    "cuirass":          ("cuirass",    (0.40, 0.28, 0.38), (0.000, 0.000, 0.00), (0, 0, 0), None),
+    "backpack":         ("backpack",   (0.32, 0.18, 0.36), (0.000, -0.02, 0.02), (0, 0, 0), None),
+    "belt":             ("belt",       (0.34, 0.26, 0.11), (0.000, 0.000, 0.03), (0, 0, 0), None),
+    "servo_ring":       ("servo_ring", (0.38, 0.28, 0.09), (0.000, 0.000, 0.04), (0, 0, 0), None),
+    "pauldron_1":       ("pauldron_L", (0.20, 0.22, 0.15), (0.010, 0.000, 0.03), (0, 0, 0), None),
+    "pauldron_-1":      ("pauldron_R", (0.20, 0.22, 0.15), (-0.010, 0.000, 0.03), (0, 0, 0), None),
+    "boot":             ("boot_L",     (0.14, 0.30, 0.17), (0.000, 0.000, 0.02), (0, 0, 0), "R"),
+    "glove":            ("glove_L",    (0.13, 0.12, 0.22), (0.000, 0.000, 0.00), (0, 0, 0), "R"),
+    "knee":             ("knee_L",     (0.15, 0.14, 0.15), (0.000, 0.030, 0.12), (0, 0, 0), "R"),
+    "rifle_suppressed": ("weapon_R",   (0.08, 0.27, 0.99), (0.000, 0.10, 0.00), (90, 0, 0), None),
 }
+# sockets whose mirrored counterpart is the _R bone
+MIRROR_TO_R = {"boot_L": "boot_R", "glove_L": "glove_R", "knee_L": "knee_R"}
 
 
 def args():
@@ -74,129 +52,61 @@ def obj_bbox(ob):
     return lo, hi, (lo + hi) * 0.5, (hi - lo)
 
 
-def cluster(body, bone):
-    gi = body.vertex_groups.get(bone)
-    if gi is None:
-        return None
-    pts = []
-    for v in body.data.vertices:
-        for g in v.groups:
-            if g.group == gi.index and g.weight > 0.15:
-                pts.append(body.matrix_world @ v.co)
-                break
-    if len(pts) < 20:
-        return None
-    lo = Vector((min(p.x for p in pts), min(p.y for p in pts), min(p.z for p in pts)))
-    hi = Vector((max(p.x for p in pts), max(p.y for p in pts), max(p.z for p in pts)))
-    return lo, hi, (lo + hi) * 0.5, (hi - lo)
-
-
 def main():
     a = args()
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.gltf(filepath=a["body"])
-    meshes = [o for o in bpy.context.scene.objects if o.type == 'MESH']
-    arms = [o for o in bpy.context.scene.objects if o.type == 'ARMATURE']
-    if not meshes or not arms:
-        sys.exit("[assemble] body has no mesh/armature")
-    arm, body = arms[0], max(meshes, key=lambda o: len(o.data.vertices))
+    arm = cu.armature()
+    body = cu.body_mesh()
     arm.data.pose_position = 'REST'
     bpy.context.view_layer.update()
+    frame = cu.body_frame(body)
+    k = frame["k"]
+    print(f"[assemble] body {frame['height']:.2f} m, factor {k:.3f}, facing {cu.facing_sign(body):+.0f}")
 
-    blo, bhi, bctr, bdim = obj_bbox(body)
-    H = bdim.z
-    k = H / 1.80
-    print(f"[assemble] body {H:.2f} m, factor {k:.3f}, bbox {tuple(round(v,2) for v in blo)}.."
-          f"{tuple(round(v,2) for v in bhi)}")
-
-    # which way does this body face? the chest cluster is on the front of the torso, so if
-    # it sits below the bbox centre in Y the figure faces -Y.
-    ch = cluster(body, "chest")
-    fwd = -1.0 if (ch and ch[2].y < bctr.y) else 1.0
-    print(f"[assemble] figure faces {'-Y' if fwd < 0 else '+Y'}")
-
-    def world_off(right, forward, up):
-        """(right, forward, up) in body terms -> world vector."""
-        return Vector((right, forward * fwd, up)) * k
-
-    done, missing = [], []
-    MIRROR = {"boot": "boot", "knee": "knee", "glove": "glove"}
-    work = []
-    for part, spec in PARTS.items():
-        work.append((part, spec, 1.0))
-        if part in MIRROR:
-            work.append((part, spec, -1.0))
-
-    for part, spec, side in work:
+    done, problems = [], []
+    for part, (socket, size, off, rot, mirror) in PARTS.items():
         path = os.path.join(a["parts"], f"{part}.glb")
         if not os.path.exists(path):
-            missing.append(part); continue
-        before = set(bpy.data.objects)
-        bpy.ops.import_scene.gltf(filepath=path)
-        new = [o for o in bpy.data.objects if o not in before and o.type == 'MESH']
-        if not new:
-            missing.append(part); continue
-        bpy.ops.object.select_all(action='DESELECT')
-        for o in new:
-            o.select_set(True)
-        bpy.context.view_layer.objects.active = new[0]
-        if len(new) > 1:
-            bpy.ops.object.join()
-        ob = bpy.context.view_layer.objects.active
-        ob.name = part if side > 0 else f"{part}_R"
+            problems.append(f"{part}: missing file"); continue
 
-        plo, phi, pctr, pdim = obj_bbox(ob)
-        if any(d < 1e-6 for d in pdim):
-            missing.append(f"{part}(degenerate)"); continue
-        ob.scale = (spec["size"][0] * k / pdim.x,
-                    spec["size"][1] * k / pdim.y,
-                    spec["size"][2] * k / pdim.z)
-        ob.rotation_mode = 'QUATERNION'
-        ob.rotation_quaternion = Euler(
-            tuple(math.radians(v) for v in spec["rot"]), 'XYZ').to_quaternion()
-        bpy.context.view_layer.update()
-        plo, phi, pctr, pdim = obj_bbox(ob)
+        for side in ([None, mirror] if mirror else [None]):
+            sock = socket if side is None else MIRROR_TO_R[socket]
+            before = set(bpy.data.objects)
+            bpy.ops.import_scene.gltf(filepath=path)
+            new = [o for o in bpy.data.objects if o not in before and o.type == 'MESH']
+            if not new:
+                problems.append(f"{part}: imported no mesh"); continue
+            bpy.ops.object.select_all(action='DESELECT')
+            for o in new:
+                o.select_set(True)
+            bpy.context.view_layer.objects.active = new[0]
+            if len(new) > 1:
+                bpy.ops.object.join()
+            ob = bpy.context.view_layer.objects.active
+            ob.name = part if side is None else f"{part}_R"
 
-        kind, ref = spec["anchor"]
-        cl = cluster(body, ref) if kind == "cluster" else None
-        if cl:
-            tgt = cl[2].copy()
-        else:
-            if kind == "cluster":
-                missing.append(f"{part}(no cluster {ref})")
-            tgt = Vector((bctr.x + ref[0] * H, bctr.y + ref[1] * H, blo.z + ref[2] * H))
-        face = spec["face"]
-        if face == "bottom":
-            tgt.z = tgt.z + 0.5 * pdim.z
-        elif face == "top":
-            tgt.z = tgt.z - 0.5 * pdim.z
-        elif face == "front":
-            tgt.y = tgt.y - 0.5 * pdim.y
-        elif face == "inner":
-            tgt.x = tgt.x - 0.5 * pdim.x * (1 if tgt.x >= bctr.x else -1)
+            lo, hi, ctr, dim = obj_bbox(ob)
+            if any(d < 1e-6 for d in dim):
+                problems.append(f"{part}: degenerate"); continue
+            ob.scale = (size[0] * k / dim.x, size[1] * k / dim.y, size[2] * k / dim.z)
+            ob.rotation_mode = 'QUATERNION'
+            ob.rotation_quaternion = Euler(
+                tuple(math.radians(v) for v in rot), 'XYZ').to_quaternion()
+            bpy.context.view_layer.update()
 
-        tgt += world_off(*spec["off"])
-        if side < 0:                       # mirror across the body centre plane
-            tgt.x = 2 * bctr.x - tgt.x
-        ob.location += tgt - pctr
-        bpy.context.view_layer.update()
-        _, _, fctr, fdim = obj_bbox(ob)
-        print(f"[part] {part:17s} ctr {tuple(round(v,2) for v in fctr)} "
-              f"dim {tuple(round(v,2) for v in fdim)}")
+            cu.place_at_socket(ob, arm, sock, tuple(v * k for v in off))
+            bone = cu.bind_rigid(ob, arm, sock)
+            _, _, fc, fd = obj_bbox(ob)
+            print(f"[part] {ob.name:18s} -> {bone:18s} ctr {tuple(round(v,2) for v in fc)}")
+            done.append(ob.name)
 
-        for vg in list(ob.vertex_groups):
-            ob.vertex_groups.remove(vg)
-        vg = ob.vertex_groups.new(name="neutral_bone")
-        vg.add(range(len(ob.data.vertices)), 1.0, 'REPLACE')
-        m = ob.modifiers.new("Armature", 'ARMATURE'); m.object = arm
-        done.append(ob.name)
-
-    print(f"[assemble] placed {len(done)}/{len(PARTS)}")
-    if missing:
-        print(f"[assemble] PROBLEM {missing}")
+    print(f"[assemble] placed {len(done)} parts: {done}")
+    if problems:
+        print(f"[assemble] PROBLEMS {problems}")
     tris = sum(sum(len(p.vertices) - 2 for p in o.data.polygons)
                for o in bpy.context.scene.objects if o.type == 'MESH')
-    print(f"[assemble] {tris} tris total")
+    print(f"[assemble] {tris} tris total (soft budget 4000)")
 
     os.makedirs(os.path.dirname(a["out"]) or ".", exist_ok=True)
     bpy.ops.object.select_all(action='SELECT')

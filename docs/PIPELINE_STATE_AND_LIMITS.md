@@ -21,7 +21,18 @@ Not "we have a pipeline". A test that either passes or fails:
 >    intent at thumbnail size;
 > 6. runs unattended on Longman, with a human only approving the result.
 
-Today we pass 1–4 and fail 5. Point 6 is not attempted: there is no orchestrator.
+**Status correction (2026-11-28, after review).** The first version of this document claimed
+"we pass 1–4". That was wrong. At the time of writing, test 2 passed only on paper — the kit
+and 64% of the body sat on `neutral_bone`, so nothing deformed — and test 3 failed (4,960
+tris against a 4,000 soft budget). Only test 1 (parts present) genuinely held. The gate that
+said "pass" was itself part of the problem: it checked that a skin *exists*, not that it works.
+
+Current measured state, after the Phase 1 work in `docs/` and the new test suite
+(`tools/blender/assembly_tests.py`): **10/10 assembly invariants hold** — height 1.818 m,
+facing, symmetry, socket proximity, vertical order, no coincident centres, every part on its
+intended bone, bone-follow under a 30° pose, 0% of body vertices on `neutral_bone`, and
+weighted geometry on every leg bone. That is tests 1–4 genuinely passing for the first time.
+Test 5 (reads as the sheet) still fails: the parts are boxes. Test 6 has no orchestrator.
 
 ---
 

@@ -51,7 +51,7 @@ def crop_to_figure(px):
     return px[ys.min():ys.max() + 1, xs.min():xs.max() + 1]
 
 
-def bleed_fill(px, iterations=120):
+def bleed_fill(px, iterations=600):
     """Grow figure colour over the background so stray UVs never sample white."""
     rgb = px[..., :3].copy()
     filled = figure_mask(px)
@@ -108,6 +108,9 @@ def main():
 
     tex = bpy.data.images.new("concept_atlas", size, size, alpha=True)
     tex.pixels = atlas.reshape(-1).tolist(); tex.pack()
+    atlas_path = os.path.join(os.path.dirname(a["out"]) or ".", "concept_atlas.png")
+    tex.filepath_raw = atlas_path; tex.file_format = 'PNG'; tex.save()
+    print(f"[atlas] saved {atlas_path}")
 
     concept = bpy.data.materials.new("concept_material")
     concept.use_nodes = True
@@ -136,6 +139,14 @@ def main():
     total = {}
     for o in parts:
         me = o.data
+        # this part's own centre, in body space: side faces sample a vertical strip at
+        # the part's centre instead of the gap between limbs in the sheet
+        pmn = Vector((1e9,)*3); pmx = Vector((-1e9,)*3)
+        for v in me.vertices:
+            w = o.matrix_world @ v.co
+            for i in range(3):
+                pmn[i] = min(pmn[i], w[i]); pmx[i] = max(pmx[i], w[i])
+        part_u = ((pmn.x + pmx.x) / 2 - mn.x) / sx
         me.materials.clear()
         me.materials.append(concept)
         me.materials.append(weapon)
@@ -145,28 +156,31 @@ def main():
         counts = {}
         for poly in me.polygons:
             n = poly.normal
-            ax = max(range(3), key=lambda i: abs(n[i]))
-            if ax == 1 and n[ax] < 0:   quad, key = (0, 0), "front"
-            elif ax == 1:               quad, key = (0, 1), "back"
-            elif ax == 0 and n[ax] < 0: quad, key = (1, 0), "left"
-            elif ax == 0:               quad, key = (1, 1), "right"
-            else:                       quad, key = (0, 0), "front"
+            # side views are a thin strip in the sheet, so projecting side faces from
+            # them stretches a narrow band into streaks. Use the front view for every
+            # forward-facing surface (including the sides) and the back view behind.
+            ctr = o.matrix_world @ poly.center
+            if (ctr.y - mn.y) / sy < 0.5:
+                quad, key = (0, 0), "front"
+            else:
+                quad, key = (0, 1), "back"
             counts[key] = counts.get(key, 0) + 1
             c = o.matrix_world @ poly.center
             z = (c.z - mn.z) / sz
             if 0.46 < z < 0.60 and (c.y - mn.y) / sy < 0.20 and abs(c.x - (mn.x + mx.x) / 2) < sx * 0.26:
                 poly.material_index = 1
+            side_face = abs(n.x) > abs(n.y) * 1.5
             for li in poly.loop_indices:
                 co = o.matrix_world @ me.vertices[me.loops[li].vertex_index].co
-                if key in ("front", "back"):
-                    u = (co.x - mn.x) / sx; v = (co.z - mn.z) / sz
-                    if key == "back":
-                        u = 1.0 - u
+                if side_face:
+                    u = part_u; v = (co.z - mn.z) / sz
                 else:
-                    u = (co.y - mn.y) / sy; v = (co.z - mn.z) / sz
-                    if key == "right":
-                        u = 1.0 - u
-                u = min(max(u, 0.0), 0.999); v = min(max(v, 0.0), 0.999)
+                    u = (co.x - mn.x) / sx; v = (co.z - mn.z) / sz
+                if key == "back":
+                    u = 1.0 - u
+                inset = 0.015          # keep away from the quadrant edge
+                u = min(max(u, inset), 1.0 - inset)
+                v = min(max(v, inset), 1.0 - inset)
                 uv[li].uv = ((quad[1] + u) * 0.5, (quad[0] + v) * 0.5)
         for k, v in counts.items():
             total[k] = total.get(k, 0) + v
