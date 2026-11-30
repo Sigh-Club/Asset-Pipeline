@@ -246,3 +246,32 @@ UV space. Those holes bake straight through.
 
 So the next task is specific and single: improve the concept-sheet projection coverage. The
 transfer pipeline is correct and working.
+
+## Multi-view projection: the technique works, but it requires a silhouette match
+
+Researched the community solution for projecting a reference onto a model. The documented
+approach is not a single projection — project each view onto the faces that face it and blend
+at the seams. Implemented in `tools/blender/project_sheet.py`: four views, faces selected by
+normal direction, analytic projection into each view's rectangle on the sheet, then one EMIT
+bake of the sheet itself.
+
+Two things learned the hard way:
+
+1. **`uv.project_from_view` cannot run headless** — it polls for a 3D viewport that background
+   Blender does not have. The projection is computed analytically instead, which is the same
+   result and runs anywhere.
+2. **Baking the 832k-tri high-poly times out on CPU.** Project onto the 10k low-poly, which is
+   what ships anyway.
+
+The result is still wrong, and the reason is structural: **projection only works when the
+model's silhouette matches the sheet's silhouette in that view.** Our model is T-posed; the
+sheet holds a rifle with the arms crossed in front. The arms therefore project onto sheet
+regions that contain background, and the model bakes dark.
+
+So colour projection is blocked on one dependency, in this order:
+
+1. pose the model to match the sheet's stance (arms forward, holding the rifle)
+2. then project, and the silhouettes will coincide
+
+The transfer pipeline behind it — high to low, multi-view, analytic projection, EMIT bake — is
+correct and working. It is waiting on the pose.
