@@ -34,8 +34,10 @@ def main():
     # the glTF importer adds an Icosphere bone-display helper (a 2 m sphere at the origin).
     # It is not in the file; including it inflates framing and light energy and blows out
     # every render of a rigged unit.
+    # exclude only the importer's Icosphere helper: filtering on vertex groups dropped
+    # unskinned armour shells entirely, which emptied the framing
     meshes = [o for o in bpy.context.scene.objects
-              if o.type == 'MESH' and len(o.vertex_groups) > 0]
+              if o.type == 'MESH' and not o.name.startswith("Icosphere")]
     pts = []
     for o in meshes:
         pts += [o.matrix_world @ Vector(c) for c in o.bound_box]
