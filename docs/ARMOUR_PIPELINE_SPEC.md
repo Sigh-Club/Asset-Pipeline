@@ -182,3 +182,34 @@ The correct hybrid, in order:
    fitted to the reconstruction rather than to the MPFB body
 3. bake the reconstruction's colour onto those plates so the painted design lands on crisp
    geometry
+
+## Measured readiness: not ready, and pose is not the lever
+
+Added `tools/silhouette_compare.py`: normalises both figures to the same height, aligns
+bounding boxes, and reports silhouette IoU plus a width profile band by band. This replaces
+"looks bad" with a number that can be tracked.
+
+    T-pose (as generated)      IoU 0.612
+    aim clip (arms forward)    IoU 0.408
+    arms rotated down          IoU 0.211
+
+**The T-pose measures closest, and posing the arms made it worse** — which contradicts what
+the width bands suggested and is why the band analysis alone is not a steering signal. The
+reference holds a rifle with its arms out; a T-pose is nearer to that than an A-pose.
+
+Band profile at IoU 0.612, which locates the real error:
+
+    bands 0-1 (helm, neck)   0.93, 1.02   correct
+    bands 2-3 (chest, arms)  1.16, 1.27   too wide
+    bands 4-5 (waist)        0.54, 0.80   too narrow
+    bands 6-9 (legs, boots)  0.91-1.06    correct
+
+So the proportions are right at head and legs and wrong only across the chest and waist, which
+is where the reference's crossed arms and rifle sit.
+
+**What the number cannot capture, and the eye can:** the surface. The projected texture is
+blotchy, there are no modelled plate edges, the helmet has no visor, and the rifle is a smooth
+blob. At 0.612 IoU those defects are invisible to the metric and obvious in the render.
+
+Verdict: **not visually ready.** The three defects that matter are surface detail, plate
+edges and texture quality - none of which the silhouette metric measures.

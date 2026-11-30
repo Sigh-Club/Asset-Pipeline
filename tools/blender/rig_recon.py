@@ -48,6 +48,38 @@ def main():
     bpy.context.view_layer.update()
 
     bj = cu.bind_joints(a["rig"])
+
+    # The reconstruction was generated in a T-pose; the sheet and our clips assume arms down.
+    # Rotate the arm meshes about the shoulder BEFORE weighting, so the bind is consistent.
+    import math
+    from mathutils import Matrix
+    # Measured: posing the arms down DROPPED silhouette IoU from 0.612 to 0.211, because the
+    # reference figure holds a rifle with its arms out. The T-pose is closer to the sheet than
+    # an A-pose, so the rotation is kept but disabled by default.
+    POSE_ARMS = bool(int(os.environ.get("POSE_ARMS", "0")))
+    for side, part in ((("L", "arm_l"), ("R", "arm_r")) if POSE_ARMS else ()):
+        ob = next((o for o in meshes if part in o.name.lower()), None)
+        if ob is None or ("upperarm_" + side) not in bj:
+            continue
+        sh = bj["upperarm_" + side]
+        pts = [ob.matrix_world @ v.co for v in ob.data.vertices]
+        far = max(pts, key=lambda q: (q - sh).length)
+        cur = (far - sh).normalized()
+        # forward and slightly down: the reference holds a rifle across the body, which is
+        # why our T-pose measured 1.27x too wide at the shoulders and 0.54x too narrow at
+        # the waist. Rotating about the shoulder keeps the arm attached.
+        target = Vector((0.18 if side == "L" else -0.18, -0.92, -0.34)).normalized()
+        axis = cur.cross(target)
+        if axis.length < 1e-6:
+            continue
+        ang = math.acos(max(-1.0, min(1.0, cur.dot(target))))
+        R = Matrix.Rotation(ang, 4, axis.normalized())
+        inv = ob.matrix_world.inverted()
+        for v in ob.data.vertices:
+            w = ob.matrix_world @ v.co
+            v.co = inv @ (sh + (R.to_3x3() @ (w - sh)))
+        ob.data.update()
+        print(f"[rig] {ob.name}: arm rotated {math.degrees(ang):.0f} deg to A-pose")
     segs = {}
     for n in DEFORM:
         if n in bj:
