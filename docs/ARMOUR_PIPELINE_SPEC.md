@@ -213,3 +213,36 @@ blob. At 0.612 IoU those defects are invisible to the metric and obvious in the 
 
 Verdict: **not visually ready.** The three defects that matter are surface detail, plate
 edges and texture quality - none of which the silhouette metric measures.
+
+## The actual 2008 pipeline, found and run: high-poly to low-poly bake
+
+Searched for how 2008 assets got crisp plate edges at 5k triangles. The answer is the one the
+Relic artist gave and that we had never implemented: **the detail is not geometry, it is a
+normal map baked from a high-poly sculpt.**
+
+We had both halves of that pipeline sitting in the output folder all day:
+
+    high  out/kit/li_rt_final.glb   832,536 tris, 13 parts
+    low   out/kit/li_rt_v3.glb       10,136 tris, same 13 part names
+
+`tools/blender/bake_colour_only.py` now bakes the high onto the low. Three real defects were
+found and fixed on the way, each of which alone was enough to ruin the result:
+
+1. **The low-poly is unwelded** — 30,376 vertices for 5,082 real ones. Unwelded, every triangle
+   is its own UV island, so the atlas becomes a scatter of specks and each face samples a
+   random dot. That is the black-and-white patchwork. Welding before unwrapping fixes it.
+2. **The high-poly's concept atlas is not linked to Base Color** — its albedo is a flat 0.8
+   grey, which is exactly what a DIFFUSE bake captured. Driving the image through Emission and
+   baking EMIT transfers the actual texture.
+3. **A 10k decimation of an 832k sculpt deviates further than the default bake cage** allows,
+   so rays miss and leave black holes. Cage 0.12 m, max ray distance 0.30 m.
+
+Committed comparison: `review/highlow_bake_vs_concept.jpg`.
+
+The bake now transfers the concept's blue-grey armour and dark limbs onto the 10k low-poly.
+**The remaining defect is the source, not the method:** the projected `concept_atlas` on the
+high-poly is itself incomplete, with large black regions where the projection never covered the
+UV space. Those holes bake straight through.
+
+So the next task is specific and single: improve the concept-sheet projection coverage. The
+transfer pipeline is correct and working.
