@@ -103,3 +103,28 @@ Those are correct for a 1.8 m body; `bone.matrix_local` reported the head at z 0
 The cuirass is within tolerance and renders as a curved plate with a rim. Limb chains are
 still oversized because face ownership is deliberately broad — the fix is to restrict
 ownership to faces where the bone is *dominant*, then re-run. S7–S12 remain to be built.
+
+## Research finding: an atlas requires JOINING the meshes first
+
+Searched rather than guessed. Two independent sources agree, and the Blender community
+warning is explicit: *"If there are multiple objects with different materials that have been
+combined into one object, UV unwrapped together and texture baked, the result is glitchy at
+best"* — the correct order is **join → unwrap → bake**, not unwrap each object then bake.
+
+Measured why: 17 separate objects each unwrap into their own 0–1 UV space, so every island
+lands on top of every other. Our atlas covered **7%** and the AO mean was 0.33. After joining
+(14,759 faces, 15 material slots) the mesh unwraps into one shared space.
+
+This also matches our own source-process spec: the reference shipped **one mesh with material
+groups**, not separate objects. Joining is the correct structure here, not a compromise.
+
+Remaining bug in this stage: after joining, every polygon reports `material_index 0`, so the
+albedo rasteriser paints the whole atlas with the under-suit colour (measured max 0.070).
+The per-part materials themselves are correct — the build renders in the right palette — so
+this is confined to the atlas path.
+
+## Render calibration
+
+`render_ortho.py` scaled light energy by `size * size`, which blew every pale palette to
+white and made three rounds of review worthless. It is now a fixed rig: 180 W key and 60 W
+fill for a 1.8 m subject. Colours read correctly at that setting.

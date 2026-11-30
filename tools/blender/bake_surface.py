@@ -118,6 +118,42 @@ def rasterise_albedo(parts, colours, res):
     return img, drawn
 
 
+def rasterise_albedo_slots(ob, slot_colour, res):
+    """Fill the atlas by material slot: every face takes its slot's palette colour."""
+    import numpy as np
+    img = np.zeros((res, res, 4), dtype=np.float32)
+    img[:, :, 3] = 1.0
+    me = ob.data
+    if not me.uv_layers:
+        return img, 0
+    uv = me.uv_layers.active.data
+    drawn = 0
+    for poly in me.polygons:
+        rgb = slot_colour.get(poly.material_index, PALETTE["body_base"])
+        uvs = [uv[li].uv for li in poly.loop_indices]
+        for i in range(1, len(uvs) - 1):
+            tri = [(uvs[0].x, uvs[0].y), (uvs[i].x, uvs[i].y), (uvs[i + 1].x, uvs[i + 1].y)]
+            xs = [t[0] * res for t in tri]; ys = [t[1] * res for t in tri]
+            x0, x1 = max(0, int(min(xs))), min(res - 1, int(max(xs)) + 1)
+            y0, y1 = max(0, int(min(ys))), min(res - 1, int(max(ys)) + 1)
+            if x1 < x0 or y1 < y0:
+                continue
+            px, py = np.meshgrid(np.arange(x0, x1 + 1) + 0.5, np.arange(y0, y1 + 1) + 0.5)
+            (ax, ay), (bx, by), (cx, cy) = tri[0], tri[1], tri[2]
+            ax, ay, bx, by, cx, cy = ax * res, ay * res, bx * res, by * res, cx * res, cy * res
+            d = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy)
+            if abs(d) < 1e-9:
+                continue
+            w0 = ((by - cy) * (px - cx) + (cx - bx) * (py - cy)) / d
+            w1 = ((cy - ay) * (px - cx) + (ax - cx) * (py - cy)) / d
+            w2 = 1.0 - w0 - w1
+            inside = (w0 >= -0.001) & (w1 >= -0.001) & (w2 >= -0.001)
+            if inside.any():
+                img[y0:y1 + 1, x0:x1 + 1, :3][inside] = rgb
+                drawn += 1
+    return img, drawn
+
+
 def bake(mode, image, targets, res):
     sc = bpy.context.scene
     sc.render.engine = 'CYCLES'
@@ -148,8 +184,10 @@ def main():
     res = int(a["res"])
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.gltf(filepath=a["unit"])
+    # every mesh must be in the bake: filtering on vertex groups silently excluded the
+    # armour plates (they carry no weights), so the atlas covered only the under-suit
     parts = [o for o in bpy.context.scene.objects
-             if o.type == 'MESH' and len(o.vertex_groups) > 0]
+             if o.type == 'MESH' and not o.name.startswith("Icosphere")]
     body = cu.body_mesh()
     arm = cu.armature()
 
@@ -180,23 +218,47 @@ def main():
             ob.location += shift
     bpy.context.view_layer.update()
 
-    # unwrap here rather than in a separate stage: smart_project is verified on these meshes,
-    # while the standalone pack/normalise pass produced degenerate UVs
+    # JOIN FIRST. Separate objects each unwrap into their own 0-1 space, so every island lands
+    # on top of every other and the bake covers 7% of the atlas. The source process shipped one
+    # mesh with material groups, so joining is also the correct structure for this pipeline.
     import math as _m
+    bpy.ops.object.select_all(action='DESELECT')
     for ob in parts:
-        bpy.ops.object.select_all(action='DESELECT')
         ob.select_set(True)
-        bpy.context.view_layer.objects.active = ob
-        bpy.ops.object.mode_set(mode='EDIT')
-        bpy.ops.mesh.select_all(action='SELECT')
-        bpy.ops.uv.smart_project(angle_limit=_m.radians(66), island_margin=0.012)
-        bpy.ops.object.mode_set(mode='OBJECT')
-    print(f"[bake] unwrapped {len(parts)} meshes with smart_project")
+    bpy.context.view_layer.objects.active = parts[0]
+    bpy.ops.object.join()
+    merged = bpy.context.view_layer.objects.active
+    merged.name = "unit_joined"
+    parts = [merged]
+    print(f"[bake] join result: {len(merged.data.polygons)} faces, "
+          f"{len(merged.data.materials)} material slots")
+    bpy.ops.object.mode_set(mode='EDIT')
+    bpy.ops.mesh.select_all(action='SELECT')
+    bpy.ops.uv.smart_project(angle_limit=_m.radians(66), island_margin=0.012)
+    bpy.ops.object.mode_set(mode='OBJECT')
+    print(f"[bake] unwrapped the joined mesh as one atlas")
 
     # snapshot each part's palette class BEFORE any bake reassigns materials: the AO pass
     # replaces every material, which left the albedo bake with one class for the whole kit
-    part_colour = {ob.name: palette_of(ob) for ob in parts}
-    print(f"[bake] palette classes present: {sorted({tuple(v) for v in part_colour.values()})}")
+    # per-material-slot colours: after joining, each face carries a material index
+    def slot_rgb(nm):
+        n = nm.lower()
+        if "undersuit" in n:
+            return (0.055, 0.060, 0.070)
+        if "belt" in n or "boot" in n:
+            return (0.149, 0.161, 0.180)
+        if "backpack" in n or "thigh" in n or "shin" in n:
+            return (0.282, 0.376, 0.471)
+        if "visor" in n:
+            return (0.910, 0.886, 0.784)
+        return (0.188, 0.282, 0.376)      # forge blue: helm, cuirass, pauldron
+
+    slot_colour = {}
+    for i, m in enumerate(parts[0].data.materials):
+        slot_colour[i] = slot_rgb(m.name)
+    part_colour = {parts[0].name: PALETTE["body_base"]}
+    print(f"[bake] {len(slot_colour)} material slots: "
+          f"{sorted({tuple(v) for v in slot_colour.values()})}")
 
     if bpy.context.scene.world is None:
         bpy.context.scene.world = bpy.data.worlds.new("bake_world")
@@ -224,7 +286,10 @@ def main():
             ob.data.materials.clear()
             ob.data.materials.append(mat)
     import numpy as np
-    ap, drawn = rasterise_albedo(parts, part_colour, res)
+    ap_raster, drawn = rasterise_albedo_slots(parts[0], slot_colour, res)
+    ap = ap_raster
+    print(f"[bake] DEBUG raster max {float(ap[:,:,:3].max()):.3f} "
+          f"nonzero {int((ap[:,:,:3].max(axis=2) > 0.02).sum())} px")
     albedo.pixels = ap.reshape(-1).tolist()
     print(f"[bake] albedo rasterised at {res}x{res} from {len(by_colour)} palette classes "
           f"({drawn} triangles)")
@@ -232,7 +297,8 @@ def main():
     # ---- composite: albedo x remap(AO) ----
     import numpy as np
     aw, ah = albedo.size
-    ap = np.array(albedo.pixels[:]).reshape(ah, aw, 4)
+    # use the rasterised array directly: re-reading albedo.pixels returned an empty buffer
+    ap = ap_raster
     # note: ap is the rasterised albedo above; the AO pass follows
     # image.copy() does not carry the baked pixel buffer; read the baked image directly and
     # downsample in numpy (block mean), which also gives the 2048->1024 antialiasing

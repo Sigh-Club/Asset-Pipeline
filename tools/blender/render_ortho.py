@@ -73,8 +73,10 @@ def main():
         cam.rotation_euler = rot
         # a 1.8 m subject lit from ~4 m: 250 W key and 90 W fill at this distance give a
         # neutral read without clipping the palette
-        for e in ((ctr + Vector((2, -3, 3)), 700 * size * size / 3.24),
-                  (ctr + Vector((-2.5, -1.5, 1)), 260 * size * size / 3.24)):
+        # a fixed studio rig calibrated for a 1.8 m subject at ~4 m. Scaling energy by
+        # size*size blew every pale palette out to white.
+        for e in ((ctr + Vector((2, -3, 3)), 180.0),
+                  (ctr + Vector((-2.5, -1.5, 1)), 60.0)):
             ld = bpy.data.lights.new("L", 'AREA'); ld.energy = e[1]; ld.size = size
             lo_ = bpy.data.objects.new("L", ld); lo_.location = e[0]
             d = ctr - e[0]
