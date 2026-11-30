@@ -128,3 +128,25 @@ this is confined to the atlas path.
 `render_ortho.py` scaled light energy by `size * size`, which blew every pale palette to
 white and made three rounds of review worthless. It is now a fixed rig: 180 W key and 60 W
 fill for a 1.8 m subject. Colours read correctly at that setting.
+
+## The solution was already on disk
+
+Asked the model to diagnose the comparison. The image could not be sent — the cookie clients
+are text-only, verified by asking it how many figures were in the image — so it worked from a
+precise description and measurements. Its verdict:
+
+> *"21k triangles, 17 meshes and 31 animation clips aren't your bottleneck. You're spending
+> geometry and engineering effort on the wrong representation of the problem."*
+>
+> *"Measurements and primitive loft parameters alone don't contain enough design information."*
+
+Correct, and worse: `out/kit/li_rt_v3.glb` is the approved-looking reconstruction **already
+segmented into 12 parts** — head, torso, pelvis, arm_l/r, thigh_l/r, shin_l/r, foot_l/r — at
+about 10,000 triangles. It reads as the concept. It has been in the output folder the whole
+time we were generating superellipse lofts from scratch.
+
+**So this is not a hardware limit.** Nothing was blocked by the GPU, the triangle budget or
+the tooling. The asset we wanted existed and we were not using it.
+
+What it still needs: bind to the rig, attach the 31 clips, clean the projected texture, and
+pose the arms down from the T-pose it was generated in.
