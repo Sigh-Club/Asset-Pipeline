@@ -50,6 +50,7 @@ def blender(script, *args):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--source", default="/opt/ioa/out/kit/lm_body3.glb")
+    ap.add_argument("--rig", default="/opt/ioa/site_bar.glb")
     ap.add_argument("--parts", default="/opt/ioa/out/parts")
     ap.add_argument("--out", default="/opt/ioa/out/kit")
     ap.add_argument("--baseline", default="/opt/ioa/out/defo_ref.json")
@@ -58,15 +59,17 @@ def main():
     p = lambda name: os.path.join(a.out, name)
 
     stages = [
-        # the MPFB-authored-weight body (make_body_mpfb.py) is the better foundation in
-        # principle but deforms worse against this rig because the two skeletons' bone rest
-        # orientations differ; see docs/KNOWN-ISSUES.md. The heat body measures better today.
-        run("fit rig to body", blender("fit_rig_to_body.py",
-                                       "--body", a.source, "--out", p("body_fit.glb")),
-            gates=("Traceback",)),
-        run("rebind (heat)", blender("rebind_body.py",
-                                     "--body", p("body_fit.glb"), "--out", p("body_bound.glb"),
-                                     "--method", "heat"),
+        # Body path: MPFB's authored skin, on a rig whose joints have been moved onto
+        # MPFB's. Measured: pivots were 17-62 cm out, which made the authored weights deform
+        # worse than a heat solve (0/6 stress poses); after per-bone pivot alignment the same
+        # weights reach 4/6. Roll was not the problem - pivots were.
+        run("align rig to MPFB", blender("align_rig_to_mpfb.py",
+                                         "--rig", a.rig, "--out", p("rig_aligned.glb")),
+            gates=("Traceback", "residual max 1")),
+        run("body (MPFB authored skin)", blender("make_body_mpfb.py",
+                                                 "--rig", p("rig_aligned.glb"),
+                                                 "--out", p("body_bound.glb"),
+                                                 "--tris", "5000"),
             gates=("Traceback",)),
         run("assemble", blender("assemble_unit.py",
                                 "--body", p("body_bound.glb"), "--parts", a.parts,

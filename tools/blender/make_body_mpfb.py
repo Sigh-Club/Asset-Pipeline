@@ -149,6 +149,18 @@ def main():
             human.vertex_groups.remove(human.vertex_groups[n])
         if dropped:
             print(f"[mpfb] dropped {len(dropped)} non-bone groups: {sorted(dropped)[:5]}")
+        # dropping region masks can leave a vertex with no influence at all, and an
+        # unweighted vertex stays at the origin while its neighbours deform - which reads as
+        # a huge stretch. Re-normalise and verify after the drop.
+        bpy.ops.object.select_all(action='DESELECT')
+        human.select_set(True)
+        bpy.context.view_layer.objects.active = human
+        bpy.ops.object.vertex_group_normalize_all(lock_active=False)
+        after = sum(1 for v in human.data.vertices
+                    if any(g.weight > 0.01 for g in v.groups))
+        orphans = len(human.data.vertices) - after
+        print(f"[mpfb] after dropping non-bone groups: {after}/{len(human.data.vertices)} "
+              f"weighted ({orphans} orphans)")
         human.parent = arm
         human.matrix_parent_inverse = arm.matrix_world.inverted()
         mod = human.modifiers.new("Armature", 'ARMATURE')
