@@ -37,11 +37,13 @@ CHAINS = {
         bounds=(0.10, 0.24)),
     "thigh_L": dict(
         bones=["thigh_L"], axis="thigh_L", z=None, stations=8, columns=19,
+        expand=["pelvis", "shin_L"],
         clearance=0.008, thickness=0.014, n=3.2,
         plates=[("thigh_plate_L", 1, 7, 0, 18, 0.0, 100.0)],
         bounds=(0.06, 0.12)),
     "upperarm_L": dict(
         bones=["upperarm_L"], axis="upperarm_L", z=None, stations=6, columns=19,
+        expand=["clavicle_L", "lowerarm_L"],
         clearance=0.007, thickness=0.012, n=3.0,
         plates=[("upperarm_plate_L", 1, 5, 0, 18, 90.0, 110.0)],
         bounds=(0.035, 0.07)),
@@ -99,17 +101,55 @@ def s2_owners(body, arm, bones):
     return owners
 
 
-def s3_measure(body, owners, bones, axis_bone, zrange, stations, columns):
+def s3_measure(body, owners, bones, axis_bone, zrange, stations, columns, expand=None):
     """Raycast outward from the chain axis at each station and angle: R[i][j]."""
-    polys = [tuple(p.vertices) for p in body.data.polygons
-             if owners.get(p.index) in bones]
+    # The BVH needs exactly the chain's own surface: whole-body catches the arms and
+    # balloons the torso envelope, own-faces-only leaves holes at the joints so rays miss.
+    # Use the chain bones plus the adjacent joint segments to close the ends.
+    # Ownership labels the thigh surface to the pelvis on this body, so a label gate left the
+    # limb's own surface out of the BVH and 3/4 of the rays missed. Select the surface
+    # spatially instead: faces within a slab around the chain axis.
+    verts_all = [body.matrix_world @ v.co for v in body.data.vertices]
+    if axis_bone and axis_bone in arm_bones:
+        h0, t0 = arm_bones[axis_bone]
+        ax = (t0 - h0).normalized()
+        L = (t0 - h0).length
+    else:
+        # the torso axis is vertical but the body is not centred on the world origin, so the
+        # slab must be centred on the body's own x/y at that height
+        ax = Vector((0, 0, 1))
+        L = (zrange[1] - zrange[0]) if zrange else 1.0
+        band = [v for v in verts_all if zrange and zrange[0] - 0.05 <= v.z <= zrange[1] + 0.05]
+        if band:
+            cx = sum(v.x for v in band) / len(band)
+            cy = sum(v.y for v in band) / len(band)
+        else:
+            cx = cy = 0.0
+        h0 = Vector((cx, cy, zrange[0])) if zrange else Vector((0, 0, 0))
+    slab = 0.30
+    polys = []
+    for p in body.data.polygons:
+        c = sum((verts_all[i] for i in p.vertices), Vector()) / len(p.vertices)
+        rel = c - h0
+        u = rel.dot(ax)
+        if -0.15 * L <= u <= 1.15 * L and (rel - ax * u).length <= slab:
+            polys.append(tuple(p.vertices))
+    if not polys:
+        polys = [tuple(p.vertices) for p in body.data.polygons]
     if not polys:
         raise RuntimeError("S3: no faces owned by this chain")
     verts = [body.matrix_world @ v.co for v in body.data.vertices]
     bvh = BVHTree.FromPolygons(verts, polys, all_triangles=False)
-    if axis_bone:
-        # bone matrices in this file are offset from the mesh (up to 60 cm), so a limb axis
-        # taken from the bone made most rays miss. Use the owned faces' own principal axis.
+    if axis_bone and axis_bone in arm_bones:
+        # IBM-derived bind joints: measured from the GLB, in mesh space, and correct
+        h, t = arm_bones[axis_bone]
+        axis = (t - h).normalized()
+        base = h
+        length = (t - h).length
+        print(f"[S3] {axis_bone}: chain from bind joints, length {length:.3f} m")
+    elif axis_bone:
+        # fallback: bone matrices in this file are offset from the mesh, so derive the axis
+        # from the owned faces instead
         import numpy as np
         pts = [verts[i] for poly in polys for i in poly]
         arr = np.array([[p.x, p.y, p.z] for p in pts])
@@ -150,11 +190,14 @@ def s3_measure(body, owners, bones, axis_bone, zrange, stations, columns):
             d = (math.cos(th) * fwd + math.sin(th) * side).normalized()
             loc, nor, idx, dist = bvh.ray_cast(ctr, d, 1.5)
             if loc is None:
-                row.append(0.08)
+                row.append(None)
             else:
                 row.append(dist)
                 hits += 1
-        R.append(row)
+        got = [r for r in row if r]
+        fill = sorted(got)[len(got) // 2] if got else 0.08
+        R.append([r if r else fill for r in row])
+
     print(f"[S3] {hits}/{stations*columns} rays hit; R range "
           f"{min(min(r) for r in R):.3f}-{max(max(r) for r in R):.3f} m")
     return R, base, axis, length, fwd, side
@@ -166,7 +209,10 @@ def s4_envelope(R, base, axis, length, fwd, side, clearance, thickness, n, bound
     columns = len(R[0])
     rings = []
     for i, row in enumerate(R):
-        a = max(row) + clearance + thickness
+        # robust extent: with the arms inside the torso slab a plain max gave a 628 mm
+        # cuirass, because one ray hit a hand. The 85th percentile is the body.
+        srt = sorted(row)
+        a = srt[min(len(srt) - 1, int(len(srt) * 0.85))] + clearance + thickness
         b = a
         pts = []
         for j, r in enumerate(row):
@@ -240,8 +286,19 @@ def main():
     arm = cu.armature()
     arm.data.pose_position = 'REST'
     body = cu.body_mesh()
-    arm_bones = {b.name: ((arm.matrix_world @ b.head_local), (arm.matrix_world @ b.tail_local))
-                 for b in arm.data.bones}
+    # joint positions come from the GLB's inverse bind matrices: bone.matrix_local is offset
+    # from the geometry in this file (measured 17-62 cm), which is what made limb plates
+    # 2-3x too long. The IBM is the authority.
+    bj = cu.bind_joints(a["body"])
+    CHAIN_JOINTS = {"thigh_L": ("thigh_L", "shin_L"),
+                    "upperarm_L": ("upperarm_L", "lowerarm_L")}
+    arm_bones = {}
+    for chain, (j0, j1) in CHAIN_JOINTS.items():
+        if j0 in bj and j1 in bj:
+            arm_bones[chain] = (bj[j0], bj[j1])
+            print(f"[S0] {chain}: bind joints {tuple(round(v,3) for v in bj[j0])} -> "
+                  f"{tuple(round(v,3) for v in bj[j1])} "
+                  f"len {(bj[j1]-bj[j0]).length:.3f} m")
     os.makedirs(a["out"], exist_ok=True)
 
     s1_weld(body)
@@ -255,11 +312,12 @@ def main():
 
     made = 0
     for chain, cfg in CHAINS.items():
-        owners = s2_owners(body, arm, cfg["bones"])
+        owners = s2_owners(body, arm,
+                           list(cfg["bones"]) + list(cfg.get("expand") or []))
         if cfg["axis"]:
             R, base, axis, length, fwd, side = s3_measure(
                 body, owners, cfg["bones"], cfg["axis"], None, cfg["stations"],
-                cfg["columns"])
+                cfg["columns"], cfg.get("expand"))
         else:
             zr = (floor + cfg["z"][0], floor + cfg["z"][1])
             R, base, axis, length, fwd, side = s3_measure(

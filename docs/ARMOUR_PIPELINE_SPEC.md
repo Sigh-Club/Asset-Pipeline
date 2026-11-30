@@ -75,6 +75,22 @@ bake margin is too small — all three are specified above.
 | seam streaks | density, seam angle, ΔE across seam | density ∉[576,704], ΔE >4 |
 | blotchy AO | AO mean, blurred stddev | mean ∉[0.75,0.92], stddev >0.08 |
 
+## Measured correction: joint positions come from the inverse bind matrices
+
+The prescription assumed the rig's bone rest positions are trustworthy. They are not in this
+file: measured, `bone.matrix_local` put bone heads 17-62 cm from the geometry they drive, and
+that single fact broke every region method attempted. Asked the models; both were rate
+limited, so it was settled by measurement instead.
+
+Inverting `skins[0].inverseBindMatrices` from the GLB gives the true bind transform. Verified
+against the body's real proportions:
+
+    pelvis    (0.00, 0.20, 0.15)      spine_02  (0.00, 0.20, 0.28)
+    thigh_L   (0.09, 0.20, 0.15)      upperarm_L(0.18, 0.20, 0.48)
+
+Those are correct for a 1.8 m body; `bone.matrix_local` reported the head at z 0.56.
+`coordinate_utils.bind_joints()` now reads them, converting glTF Y-up to Blender Z-up.
+
 ## Implementation status
 
 `tools/blender/make_envelope_plates.py` implements S1–S6. Measured output:

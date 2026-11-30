@@ -76,6 +76,54 @@ def body_mesh():
     return best
 
 
+def bind_joints(glb_path):
+    """True bind-pose joint positions in mesh space, read from the GLB's inverse bind matrices.
+
+    Bone.matrix_local is not trustworthy in an imported file: measured, it put bone heads
+    17-62 cm from the geometry they drive, which broke every region method we tried. The
+    inverse bind matrix is the authority - inverting it gives the joint's bind transform in
+    mesh space. glTF is Y-up; Blender is Z-up, so (x, y, z) -> (x, -z, y).
+    """
+    import json as _json
+    import struct as _struct
+
+    data = open(glb_path, "rb").read()
+    if data[:4] != b"glTF":
+        raise ValueError("not a GLB")
+    off, js, binc = 12, None, None
+    while off < len(data):
+        ln, ty = _struct.unpack_from("<II", data, off)
+        off += 8
+        chunk = data[off:off + ln]
+        off += ln
+        if ty == 0x4E4F534A:
+            js = _json.loads(chunk)
+        elif ty == 0x004E4942:
+            binc = chunk
+    skins = js.get("skins", [])
+    if not skins:
+        return {}
+    sk = skins[0]
+    acc = js["accessors"][sk["inverseBindMatrices"]]
+    bv = js["bufferViews"][acc["bufferView"]]
+    start = bv.get("byteOffset", 0) + acc.get("byteOffset", 0)
+    stride = bv.get("byteStride") or 64
+    names = [js["nodes"][j].get("name", "?") for j in sk["joints"]]
+
+    def inv_translation(m):
+        # m is column-major; for a rigid transform, inv(T) translation = -(R^T t)
+        R = [[m[c * 4 + r] for c in range(3)] for r in range(3)]
+        t = [m[12], m[13], m[14]]
+        return [-sum(R[c][r] * t[c] for c in range(3)) for r in range(3)]
+
+    out = {}
+    for i, nm in enumerate(names):
+        m = _struct.unpack_from("<16f", binc, start + i * stride)
+        x, y, z = inv_translation(m)
+        out[nm] = Vector((x, -z, y))       # glTF Y-up -> Blender Z-up
+    return out
+
+
 def bone_rest_world(arm, bone_name):
     """Rest-pose bone matrix in world space.
 
