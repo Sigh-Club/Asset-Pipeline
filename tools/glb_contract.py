@@ -152,13 +152,18 @@ def analyse(path: Path, kind: str):
               "mb": round(size / 1_048_576, 2), "errors": [], "warnings": [], "info": {}}
 
     tris = 0
+    verts = 0
     prims = 0
     has_uv = has_joints = has_weights = has_normal = False
     materials = []
+    accessors = gltf.get("accessors", [])
     for mesh in gltf.get("meshes", []):
         for prim in mesh.get("primitives", []):
             prims += 1
             attrs = prim.get("attributes", {})
+            pos_idx = attrs.get("POSITION")
+            if isinstance(pos_idx, int) and 0 <= pos_idx < len(accessors):
+                verts += accessors[pos_idx].get("count", 0)
             has_uv = has_uv or "TEXCOORD_0" in attrs
             has_joints = has_joints or "JOINTS_0" in attrs
             has_weights = has_weights or "WEIGHTS_0" in attrs
@@ -207,6 +212,8 @@ def analyse(path: Path, kind: str):
         "meshes": len(gltf.get("meshes", [])),
         "primitives": prims,
         "tris": tris,
+        "vertices": verts,
+        "verts_per_tri": round(verts / tris, 3) if tris else None,
         "materials": sorted(set(materials)),
         "clips": clips,
         "clip_motion": motion,
@@ -234,6 +241,19 @@ def analyse(path: Path, kind: str):
         # 4k. Warn so a genuinely thin mesh still stands out, but do not reject it.
         report["warnings"].append(
             f"{tris} tris is a low-detail unit (soft floor {limits['soft_tris']}) — coarse source, accepted")
+    # Unwelded geometry is the one defect that has cost two separate stages (armour plates as
+    # disconnected fragments; a bake atlas of specks). A welded surface cannot have three vertices
+    # per triangle; an unwelded one has exactly that. Measured over the 200 shipped units: median
+    # 2.92, max 3.00 — the imported source meshes are themselves unwelded, which is why the bake
+    # and region-selection stages kept hitting specks and fragments. A welded authored prop sits at
+    # 0.9-1.2. The bar is 2.9 rather than 3.0 because a fully unwelded mesh is exactly 3.0 and the
+    # partial cases measured 2.99, 4.57 and 5.97; legitimate seam splitting lands below 2.9.
+    # Reports rather than rejects: see docs/TRAPS.md.
+    ratio = report["info"]["verts_per_tri"]
+    if ratio is not None and ratio > 2.9:
+        report["warnings"].append(
+            f"{verts} vertices for {tris} tris ({ratio} per tri) — geometry looks unwelded; "
+            "weld before unwrap, region selection or bake")
     if report["mb"] > limits["max_mb"]:
         report["errors"].append(f"{report['mb']} MB exceeds {limits['max_mb']} MB budget")
     if limits["need_uv"] and not has_uv:

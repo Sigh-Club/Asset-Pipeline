@@ -1117,3 +1117,39 @@ Open:
       measurements, not by listening in the game).
 - [ ] If the theme loop point is audible in play, retune `start_seconds` /
       `loop_crossfade` in `cues_ioa.json` and rebuild only that cue.
+
+## 21. Trap ledger — how this pipeline remembers (2026-11-30)
+
+The pipeline already recorded its failures well (`docs/KNOWN-ISSUES.md` has symptom, measurement,
+decision and "revisit when"), but the record was ordered by date and stage, so a session holding
+"the knees collapse" had to read 364 lines to find the entry that explained it. The git log shows
+what that costs: `the answer to 'why is it still boxes'`, `the skinning failure was pivots, not
+roll`, `the solution was already on disk` — each a session paying for knowledge that existed but was
+not retrieved at the point of decision.
+
+**Choice (not Rejected)** — a symptom-keyed trap ledger (`docs/TRAPS.md`) plus a mechanical audit
+(`tools/trap_audit.py`) and automatic failure evidence (`reports/failures/`), rather than a vector
+memory store or an MCP memory server.
+
+**Because** the knowledge here is enumerative and procedural — exact tolerances, bone names, flag
+order, stage order — and a measured head-to-head at this scale found file-based memory beat vector
+top-k retrieval on exactly that kind of knowledge (5/5 vs 4/5 classic errors caught, 128k vs 213k
+tokens to build), with vector retrieval winning only on cross-project filtering. A file the agent
+reads deterministically also survives a provider change; an embedding store does not.
+
+**Cost of the divergence** — the ledger is hand-maintained, so it decays unless adding a row is
+part of fixing a failure. `trap_audit.py --strict` catches the rot that is mechanically detectable
+(a row naming a script that no longer exists); it cannot catch a row that has become wrong.
+
+**Check** — `python3 tools/trap_audit.py` prints GATED / PARTIAL / UNGATED counts. The number to
+drive down is UNGATED (14 at the time of writing). The divergence fails if that count does not fall
+over the next three build sessions, or if a fixed trap reappears without its row.
+
+**Revisit when** the ledger passes ~25–30 KB, or when a second repo needs the same recall (then the
+file-vs-vector trade is worth re-measuring rather than assuming).
+
+Also in this change: `tools/rig_fidelity.py` reads its deformation bands from
+`configs/gates/rig_fidelity.json` (a calibration is now a data change, and every report names the
+file and values used), `tools/glb_contract.py` warns on an unwelded mesh (`verts/tri > 2.0` — the one
+defect that has cost two separate stages), and `tools/build_unit.py` stops at the first failing gate
+and writes `reports/failures/<utc>-<stage>/` with the command, git rev and output tail.

@@ -5,6 +5,23 @@ description: Guides AI agents working on IoA's multi-asset-type 3D-to-2D sprite 
 
 # Asset-Pipeline Skill
 
+## When a build or a render fails, read the trap ledger first (2026-11-30)
+
+`docs/TRAPS.md` is the symptom-keyed index of every failure this pipeline has already paid for:
+what you see → the measured cause → the fix → the gate that now catches it. Query it before
+debugging:
+
+```sh
+rg -i "knees collapse|still boxes|see-through|speckle" docs/TRAPS.md
+python3 tools/trap_audit.py          # counts GATED / PARTIAL / UNGATED rows
+```
+
+The ledger's rule: a failure that happens twice becomes a row **and** a gate. If you fix something
+and cannot name the script that now fails when it recurs, add the row with `UNGATED` and leave it
+visible — the ungated count is the number that decides whether this project stops repeating itself.
+Long-form records stay in `docs/KNOWN-ISSUES.md`; raw build evidence lands in
+`reports/failures/<utc>-<stage>/` automatically when `tools/build_unit.py` fails.
+
 ## 3D assets first (2026-11-09)
 
 The combat loop moved to **Three.js with skinned GLB units**. If the task is 3D

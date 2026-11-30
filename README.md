@@ -86,6 +86,9 @@ tearing and is not a passing unit.
 
 ## Read next
 
+- [`docs/TRAPS.md`](docs/TRAPS.md) — the symptom-keyed ledger of every failure this pipeline has
+  already paid for: what you see → the measured cause → the fix → the gate that now catches it.
+  Read it before debugging a failed build; `python3 tools/trap_audit.py` counts the ungated rows.
 - [`docs/HANDOFF_TURN_BASED.md`](docs/HANDOFF_TURN_BASED.md) — the self-contained brief for whoever
   picks this up next: goal, what is done, the decode critical path, commands, MCP policy and the rules.
 - [`docs/DOW2_STANCE_REFERENCE.md`](docs/DOW2_STANCE_REFERENCE.md) — how DoW2 units actually stand,

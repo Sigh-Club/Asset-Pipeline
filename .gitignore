@@ -100,5 +100,10 @@ output/
 # === Logs from long runs ===
 *.log
 
+# === Failure evidence (docs/TRAPS.md) ===
+# failure.json and output.txt are small and are the durable record; renders stay out of git.
+reports/failures/**/*.png
+reports/failures/**/*.jpg
+
 # === Evidence images for the DoW2 stance reference (tracked deliberately) ===
 !docs/evidence/dow2-stance/*.jpg

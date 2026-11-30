@@ -39,13 +39,43 @@ import numpy as np
 # triangles on every humanoid body tested; the shipped field measures 4.2-23.6 % torn and
 # up to 1.8 % inverted. The bands sit an order of magnitude above a correct rig and well
 # below the current state, so the gate cannot be passed by tuning.
-LIMITS = {
+#
+# The values live in configs/gates/rig_fidelity.json so a calibration is a data change, not a
+# code change, and so the report can name the file and date it was measured. DEFAULT_LIMITS is
+# the fallback for a checkout without the config (a standalone tool must still run).
+DEFAULT_LIMITS = {
     "tear_edges_gt_1_5": 0.030,      # fraction of edges stretched > 1.5x
     "tear_area_gt_0_5": 0.100,       # fraction of triangles with > 50 % area change
     "inverted_tris": 0.025,          # fraction of triangles whose normal is inside-out
     "penetration_frac": 0.030,       # new limb-through-torso triangle pairs / limb triangles
     "collapse_ratio": 0.550,         # posed/bind bbox diagonal, per body part (catastrophic only)
 }
+# A pose that separates the shipped rigid plates is not a bind defect. The margin is the
+# distance our blend may sit above the shipped reference before it is called a bind failure.
+DEFAULT_SOURCE_PLATE_MARGIN = 0.15
+# A rigid mesh measures perfect on every deformation metric, so "0 % torn" can also mean "not
+# animating at all". Below this much displacement the clip is not deforming the mesh.
+DEFAULT_DISP_FLOOR = 0.02
+
+CALIBRATION_PATH = Path(__file__).resolve().parent.parent / "configs" / "gates" / "rig_fidelity.json"
+
+
+def load_calibration(path=CALIBRATION_PATH):
+    """Load the measured bands. Returns (limits, margin, disp_floor, source)."""
+    limits = dict(DEFAULT_LIMITS)
+    margin, floor = DEFAULT_SOURCE_PLATE_MARGIN, DEFAULT_DISP_FLOOR
+    source = "defaults"
+    try:
+        data = json.loads(Path(path).read_text())
+    except (OSError, ValueError):
+        return limits, margin, floor, source
+    limits.update({k: float(v) for k, v in (data.get("limits") or {}).items() if k in limits})
+    margin = float(data.get("source_plate_margin", margin))
+    floor = float(data.get("disp_floor", floor))
+    return limits, margin, floor, str(path)
+
+
+LIMITS, SOURCE_PLATE_MARGIN, DISP_FLOOR, CALIBRATION_SOURCE = load_calibration()
 # Calibration, measured on `iron_directorate_ig_human` idle@1 / aim@1 / cover_low_l_idle@1:
 #                            shipped field      re-bound (this pipeline)
 #   tear_edges_gt_1_5         0.145 / 0.184        0.008 / 0.018
@@ -550,7 +580,7 @@ def measure(glb, clip, frame, fps=None):
     # A rigid mesh measures perfect on every deformation metric, so "0 % torn" can mean "not
     # animating at all". That is how three rebuilt units passed this gate with no weights on
     # them; the displacement floor is what makes the other numbers mean anything.
-    if report.get("disp_max") is not None and report["disp_max"] < 0.02:
+    if report.get("disp_max") is not None and report["disp_max"] < DISP_FLOOR:
         fails.append(f"disp_max={report['disp_max']} m — the clip does not deform the mesh")
     for key, limit in LIMITS.items():
         value = report.get(key)
@@ -571,11 +601,13 @@ def measure(glb, clip, frame, fps=None):
             # construction, because it blends across plates).
             # If the shipped assignment itself tears past the band, the band does not describe this
             # pose; the only meaningful test is that our blend is not materially worse than it.
-            if reference is not None and (reference > limit or value - reference <= 0.15) \
-                    and value - reference <= 0.15:
+            if reference is not None and (reference > limit or value - reference <= SOURCE_PLATE_MARGIN) \
+                    and value - reference <= SOURCE_PLATE_MARGIN:
                 source_plates.append(f"{key}={value} (shipped rigid reference {reference})")
             else:
                 fails.append(f"{key}={value} above {limit}")
+    report["calibration"] = {"source": CALIBRATION_SOURCE, "limits": LIMITS,
+                            "source_plate_margin": SOURCE_PLATE_MARGIN, "disp_floor": DISP_FLOOR}
     report["verdict"] = "FAIL" if fails else "PASS"
     if source_plates:
         report["source_plates"] = source_plates

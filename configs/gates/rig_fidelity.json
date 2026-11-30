@@ -1,0 +1,20 @@
+{
+  "_comment": "Deformation bands for tools/rig_fidelity.py. Calibrated, not chosen: every value sits between the shipped reference build and a correct re-bind, measured on iron_directorate_ig_human idle@1 / aim@1 / cover_low_l_idle@1. Change a number here and the next report names this file, so the change is visible in the artefact.",
+  "calibrated": "2026-11-30",
+  "reference_asset": "iron_directorate_ig_human (idle@1, aim@1, cover_low_l_idle@1)",
+  "measured": {
+    "shipped_field_tear_edges_gt_1_5": [0.145, 0.184],
+    "rebound_tear_edges_gt_1_5": [0.008, 0.018],
+    "shipped_field_inverted_tris": [0.087, 0.116],
+    "rebound_inverted_tris": [0.004, 0.014]
+  },
+  "limits": {
+    "collapse_ratio": 0.55,
+    "inverted_tris": 0.025,
+    "penetration_frac": 0.03,
+    "tear_area_gt_0_5": 0.1,
+    "tear_edges_gt_1_5": 0.03
+  },
+  "source_plate_margin": 0.15,
+  "disp_floor": 0.02
+}
