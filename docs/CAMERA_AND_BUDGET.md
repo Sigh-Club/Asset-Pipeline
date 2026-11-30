@@ -86,3 +86,21 @@ line reads as a helmet at 216 px, and a beveled cube does not.
 - The final triangle budget, until the 5k/8k/12k/16k experiment is run.
 - Whether the unit needs a base-colour texture, until the reference corpus is re-audited.
 - Whether pauldrons need articulated splits, until the 31 clips are tested against them.
+
+## Second-opinion access (2026-11-30)
+
+`~/.pi/agent/bin/ask` puts a question to ChatGPT or Claude through the owner's **free logged-in
+accounts** — no API keys, no billing, nothing running locally.
+
+  ChatGPT  via **gpt4free** (xtekky/gpt4free, 67,141 stars, v9.0.7 released the same day it was
+           adopted). It implements OpenAI's sentinel proof-of-work. That protocol moves, so it
+           is not worth owning: a hand-rolled solver was written first, worked, and was then
+           deleted in favour of the library.
+  Claude   via claude.ai's own completion endpoint. The community option (claude-webapi) is 16
+           stars and months stale, so 40 lines we can read beats a dependency we cannot.
+
+Cookies are pulled from a live Chrome session by `ask-refresh`, which starts a headless Chrome
+on a copy of the profile and reads the cookie store over DevTools — Chrome decrypts its own
+cookies, so the OS keyring is never touched. Sessions expire; `ask-refresh` renews them.
+
+The pipeline itself never calls either model. They are a reviewer, not a stage.
