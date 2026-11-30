@@ -21,9 +21,21 @@ def main():
     arm = [o for o in bpy.context.scene.objects if o.type == 'ARMATURE']
     if arm:
         arm[0].data.pose_position = 'POSE'
+        # with 31 NLA tracks all active the stack blends into a mangled pose. For an asset
+        # review render we want the rest pose, so mute them unless a clip was named.
+        ad = arm[0].animation_data
+        if ad:
+            for t in ad.nla_tracks:
+                t.mute = True
+                for st in t.strips:
+                    st.mute = True
     bpy.context.scene.frame_set(frame)
 
-    meshes = [o for o in bpy.context.scene.objects if o.type == 'MESH']
+    # the glTF importer adds an Icosphere bone-display helper (a 2 m sphere at the origin).
+    # It is not in the file; including it inflates framing and light energy and blows out
+    # every render of a rigged unit.
+    meshes = [o for o in bpy.context.scene.objects
+              if o.type == 'MESH' and len(o.vertex_groups) > 0]
     pts = []
     for o in meshes:
         pts += [o.matrix_world @ Vector(c) for c in o.bound_box]

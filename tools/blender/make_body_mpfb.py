@@ -298,6 +298,14 @@ def main():
             print(f"[mpfb] smoothed weights in {len(sel)} joint-region vertices "
                   f"(radius {radius} m)")
 
+    # keep only the body and its armature: MPFB leaves helper meshes (a 2 m cube among them)
+    # that inflated every downstream bounding box and the final rescale
+    keep = {human.name} | {o.name for o in bpy.context.scene.objects if o.type == 'ARMATURE'}
+    for o in list(bpy.context.scene.objects):
+        if o.type == 'MESH' and o.name not in keep:
+            bpy.data.objects.remove(o, do_unlink=True)
+    print(f"[mpfb] output objects: {sorted(o.name for o in bpy.context.scene.objects)}")
+
     os.makedirs(os.path.dirname(a["out"]) or ".", exist_ok=True)
     bpy.ops.object.select_all(action='SELECT')
     bpy.ops.export_scene.gltf(filepath=a["out"], export_format='GLB',

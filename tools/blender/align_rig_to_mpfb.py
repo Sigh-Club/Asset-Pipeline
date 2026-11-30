@@ -65,10 +65,20 @@ def main():
     bpy.context.view_layer.objects.active = mpfb
     bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
 
-    before = {o.name for o in bpy.context.scene.objects if o.type == 'ARMATURE'}
+    before_arm = {o.name for o in bpy.context.scene.objects if o.type == 'ARMATURE'}
+    before_mesh = {o.name for o in bpy.context.scene.objects if o.type == 'MESH'}
     bpy.ops.import_scene.gltf(filepath=a["rig"])
     ours = [o for o in bpy.context.scene.objects
-            if o.type == 'ARMATURE' and o.name not in before][0]
+            if o.type == 'ARMATURE' and o.name not in before_arm][0]
+    # the rig file ships its own character meshes (cinderborn_chaos_marine, bolter). They were
+    # being carried into every downstream file, inflating the bounding box and the render
+    # lights. A rig file must contain a rig.
+    strays = [o for o in bpy.context.scene.objects
+              if o.type == 'MESH' and o.name not in before_mesh]
+    for o in strays:
+        bpy.data.objects.remove(o, do_unlink=True)
+    if strays:
+        print(f"[align] dropped {len(strays)} meshes that came with the rig file")
     ours.data.pose_position = 'REST'
     mpfb.data.pose_position = 'REST'
     bpy.context.view_layer.update()
@@ -132,10 +142,22 @@ def main():
         json.dump({"moved": report, "residual_cm": {n: round(d * 100, 3) for n, d in residual}},
                   open(a["report"], "w"), indent=2)
 
+    # keep ONLY our armature in the output. A stray 2 m default cube was riding along in
+    # every downstream file, inflating the bounding box, the render lights and the final
+    # rescale (measured: a 1.80 m unit arriving as 2.90 m).
+    for o in list(bpy.context.scene.objects):
+        if o is not ours:
+            bpy.data.objects.remove(o, do_unlink=True)
+    print(f"[align] output contains only the rig: "
+          f"{[o.name for o in bpy.context.scene.objects]}")
+
     # the reference skeleton and its body are scaffolding, not output: exporting everything
     # shipped MPFB's 53-bone rig instead of ours
-    bpy.data.objects.remove(human, do_unlink=True)
-    bpy.data.objects.remove(mpfb, do_unlink=True)
+    for o in (human, mpfb):        # already removed by the prune above; refs are dangling
+        try:
+            bpy.data.objects.remove(o, do_unlink=True)
+        except ReferenceError:
+            pass
     print(f"[align] our rig now has {len(ours.data.bones)} bones; "
           f"reference scaffolding removed")
 
