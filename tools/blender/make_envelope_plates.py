@@ -101,7 +101,8 @@ def s2_owners(body, arm, bones):
     return owners
 
 
-def s3_measure(body, owners, bones, axis_bone, zrange, stations, columns, expand=None):
+def s3_measure(body, owners, bones, axis_bone, zrange, stations, columns, expand=None,
+               bounds=None, slab_r=None):
     """Raycast outward from the chain axis at each station and angle: R[i][j]."""
     # The BVH needs exactly the chain's own surface: whole-body catches the arms and
     # balloons the torso envelope, own-faces-only leaves holes at the joints so rays miss.
@@ -126,7 +127,7 @@ def s3_measure(body, owners, bones, axis_bone, zrange, stations, columns, expand
         else:
             cx = cy = 0.0
         h0 = Vector((cx, cy, zrange[0])) if zrange else Vector((0, 0, 0))
-    slab = 0.30
+    slab = slab_r or 0.30
     polys = []
     for p in body.data.polygons:
         c = sum((verts_all[i] for i in p.vertices), Vector()) / len(p.vertices)
@@ -189,6 +190,10 @@ def s3_measure(body, owners, bones, axis_bone, zrange, stations, columns, expand
             th = D(-180 + 360.0 * j / columns)
             d = (math.cos(th) * fwd + math.sin(th) * side).normalized()
             loc, nor, idx, dist = bvh.ray_cast(ctr, d, 1.5)
+            if loc is not None and bounds:
+                # a thigh ray that hits the OTHER leg reports ~0.25 m and turns the plate
+                # into a cone; clamp to the chain's anatomical radius
+                dist = min(dist, bounds[1])
             if loc is None:
                 row.append(None)
             else:
@@ -258,13 +263,8 @@ def s5_s6_build(name, rings, plate, base, axis, length, fwd, side, thickness):
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     faces_before = len(bm.faces)
 
-    # S6 rim skirt: extrude the boundary inward by the plate thickness
-    boundary = [e for e in bm.edges if e.is_boundary]
-    if boundary:
-        res = bmesh.ops.extrude_edge_only(bm, edges=boundary)
-        new_verts = [g for g in res["geom"] if isinstance(g, bmesh.types.BMVert)]
-        for v in new_verts:
-            v.co += v.normal * -thickness
+    # S6: thickness comes from Solidify below, not from a manual boundary extrude - the
+    # extrude followed averaged vertex normals and flared the hem out into a skirt
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
 
     me = bpy.data.meshes.new(name)
@@ -272,6 +272,13 @@ def s5_s6_build(name, rings, plate, base, axis, length, fwd, side, thickness):
     ob = bpy.data.objects.new(name, me)
     bpy.context.scene.collection.objects.link(ob)
     ob.data.materials.append(mat("plate_blue", (0.188, 0.282, 0.376)))
+    bpy.context.view_layer.objects.active = ob
+    so = ob.modifiers.new("solid", 'SOLIDIFY')
+    so.thickness = thickness
+    so.offset = 1.0
+    so.use_even_offset = True
+    so.use_rim = True
+    bpy.ops.object.modifier_apply(modifier=so.name)
     for p in ob.data.polygons:
         p.use_smooth = False
     tris = sum(len(p.vertices) - 2 for p in ob.data.polygons)
@@ -318,7 +325,8 @@ def main():
         if cfg["axis"]:
             R, base, axis, length, fwd, side = s3_measure(
                 body, owners, cfg["bones"], cfg["axis"], None, cfg["stations"],
-                cfg["columns"], cfg.get("expand"))
+                cfg["columns"], cfg.get("expand"), bounds=cfg["bounds"],
+                slab_r=0.30 if cfg["axis"] is None else 0.16)
         else:
             zr = (floor + cfg["z"][0], floor + cfg["z"][1])
             R, base, axis, length, fwd, side = s3_measure(

@@ -39,6 +39,28 @@ def load_all(d):
     return out
 
 
+def resize(ob, size):
+    """Scale a part to a metric size (w, d, h) so a loft authored for another body fits."""
+    pts = [ob.matrix_world @ Vector(c) for c in ob.bound_box]
+    dim = Vector((max(p.x for p in pts) - min(p.x for p in pts),
+                  max(p.y for p in pts) - min(p.y for p in pts),
+                  max(p.z for p in pts) - min(p.z for p in pts)))
+    ob.scale = (size[0] / max(dim.x, 1e-6), size[1] / max(dim.y, 1e-6),
+                size[2] / max(dim.z, 1e-6))
+    bpy.context.view_layer.update()
+
+
+def seat_bottom(ob, target):
+    """Put the part's lowest point on the target, so a helm encloses the head rather than
+    floating above it (placing the bbox centre on the joint put it half a helm too high)."""
+    pts = [ob.matrix_world @ Vector(c) for c in ob.bound_box]
+    lo = Vector((min(p.x for p in pts), min(p.y for p in pts), min(p.z for p in pts)))
+    hi = Vector((max(p.x for p in pts), max(p.y for p in pts), max(p.z for p in pts)))
+    ctr = (lo + hi) * 0.5
+    ob.location += Vector((target.x - ctr.x, target.y - ctr.y, target.z - lo.z))
+    bpy.context.view_layer.update()
+
+
 def place(ob, target, scale=1.0, rot=None):
     ob.scale = (scale, scale, scale)
     if rot:
@@ -60,6 +82,15 @@ def main():
     bj = cu.bind_joints(a["body"])
     print(f"[build] bind joints available: {len(bj)}")
 
+    # dark under-suit first: the sheet shows no bare skin anywhere, and a dark filler also
+    # hides any gap between plates at zero cost
+    suit_path = a.get("suit") or "/opt/ioa/out/shells/undersuit.glb"
+    if os.path.exists(suit_path):
+        bpy.ops.import_scene.gltf(filepath=suit_path)
+        print("[build] under-suit imported")
+    else:
+        print(f"[build] no under-suit at {suit_path}")
+
     # body-derived armour, already positioned on the surface
     plates = load_all(a["plates"])
     print(f"[build] {len(plates)} envelope plates imported")
@@ -72,8 +103,10 @@ def main():
     head = bj.get("head") or bj.get("neck_01")
     if head:
         for ob in by_name.get("helm_v2", []):
-            place(ob, head + Vector((0, 0, 0.03)), scale=1.0)
-            print(f"[build] helm placed at {tuple(round(v,2) for v in head)}")
+            resize(ob, (0.25, 0.27, 0.26))
+            seat_bottom(ob, head + Vector((0, 0, 0.10)))
+            print(f"[build] helm seated on the head joint "
+                  f"{tuple(round(v,2) for v in head)}")
     chest = bj.get("spine_03") or bj.get("chest")
     if chest:
         for ob in by_name.get("backpack_v2", []):
@@ -88,8 +121,17 @@ def main():
             if side == "R":
                 dup = ob.copy(); dup.data = ob.data.copy()
                 bpy.context.scene.collection.objects.link(dup)
-            place(dup, j + Vector((dx, 0, 0.04)), scale=1.0)
+            resize(dup, (0.20, 0.22, 0.15))
+            place(dup, j + Vector((dx, 0, 0.02)), scale=1.0)
             break
+
+    # drop the bare body: the under-suit is a solidified copy of it, so keeping both makes
+    # the two surfaces z-fight and the arms and legs render as speckle
+    if any(o.name.startswith("undersuit") for o in bpy.context.scene.objects):
+        for o in list(bpy.context.scene.objects):
+            if o.type == 'MESH' and o.name.startswith("Human"):
+                bpy.data.objects.remove(o, do_unlink=True)
+        print("[build] bare body removed; the under-suit replaces it")
 
     meshes = [o for o in bpy.context.scene.objects if o.type == 'MESH']
     tris = sum(sum(len(p.vertices) - 2 for p in o.data.polygons) for o in meshes)

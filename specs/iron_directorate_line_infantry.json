@@ -1,0 +1,158 @@
+{
+  "sheet": "/home/talzanar/Downloads/gemini/HQ IOA/_discord/ioa_01_iron_directorate.jpg",
+  "height_m": 1.8,
+  "mm_per_px": 2.799,
+  "figure_px": {
+    "w": 269,
+    "h": 643
+  },
+  "classes": {
+    "armour_blue": {
+      "pixels": 35166,
+      "fraction": 0.8943,
+      "rgb": [
+        52,
+        74,
+        100
+      ]
+    },
+    "trim_gold": {
+      "pixels": 533,
+      "fraction": 0.0136,
+      "rgb": [
+        198,
+        164,
+        74
+      ]
+    },
+    "visor_cyan": {
+      "pixels": 1233,
+      "fraction": 0.0314,
+      "rgb": [
+        120,
+        196,
+        216
+      ]
+    },
+    "leather": {
+      "pixels": 21486,
+      "fraction": 0.5464,
+      "rgb": [
+        120,
+        92,
+        62
+      ]
+    },
+    "skin": {
+      "pixels": 114,
+      "fraction": 0.0029,
+      "rgb": [
+        214,
+        178,
+        148
+      ]
+    }
+  },
+  "parts": {
+    "helmet": {
+      "width_m": 0.15,
+      "height_m": 0.252,
+      "depth_m_estimated": 0.108,
+      "band_y_px": [
+        185,
+        275
+      ],
+      "evidence": "front-view silhouette width; depth estimated at 0.72x width"
+    },
+    "visor": {
+      "width_m": 0.188,
+      "height_m": 0.126,
+      "depth_m_estimated": 0.135,
+      "band_y_px": [
+        217,
+        262
+      ],
+      "evidence": "front-view silhouette width; depth estimated at 0.72x width"
+    },
+    "cuirass": {
+      "width_m": 0.529,
+      "height_m": 0.504,
+      "depth_m_estimated": 0.381,
+      "band_y_px": [
+        275,
+        455
+      ],
+      "evidence": "front-view silhouette width; depth estimated at 0.72x width"
+    },
+    "pauldron": {
+      "width_m": 0.34,
+      "height_m": 0.252,
+      "depth_m_estimated": 0.245,
+      "band_y_px": [
+        262,
+        352
+      ],
+      "evidence": "front-view silhouette width; depth estimated at 0.72x width"
+    },
+    "backpack": {
+      "width_m": 0.523,
+      "height_m": 0.467,
+      "depth_m_estimated": 0.377,
+      "band_y_px": [
+        262,
+        429
+      ],
+      "evidence": "front-view silhouette width; depth estimated at 0.72x width"
+    },
+    "belt": {
+      "width_m": 0.624,
+      "height_m": 0.179,
+      "depth_m_estimated": 0.45,
+      "band_y_px": [
+        455,
+        519
+      ],
+      "evidence": "front-view silhouette width; depth estimated at 0.72x width"
+    },
+    "thigh_plate": {
+      "width_m": 0.44,
+      "height_m": 0.358,
+      "depth_m_estimated": 0.316,
+      "band_y_px": [
+        519,
+        647
+      ],
+      "evidence": "front-view silhouette width; depth estimated at 0.72x width"
+    },
+    "shin_plate": {
+      "width_m": 0.41,
+      "height_m": 0.398,
+      "depth_m_estimated": 0.295,
+      "band_y_px": [
+        647,
+        789
+      ],
+      "evidence": "front-view silhouette width; depth estimated at 0.72x width"
+    },
+    "boot": {
+      "width_m": 0.456,
+      "height_m": 0.14,
+      "depth_m_estimated": 0.328,
+      "band_y_px": [
+        776,
+        828
+      ],
+      "evidence": "front-view silhouette width; depth estimated at 0.72x width"
+    },
+    "weapon": {
+      "width_m": 0.451,
+      "height_m": 0.649,
+      "depth_m_estimated": 0.325,
+      "band_y_px": [
+        403,
+        635
+      ],
+      "evidence": "front-view silhouette width; depth estimated at 0.72x width"
+    }
+  }
+}
