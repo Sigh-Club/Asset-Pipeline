@@ -25,10 +25,19 @@ def main():
         # review render we want the rest pose, so mute them unless a clip was named.
         ad = arm[0].animation_data
         if ad:
+            ad.action = None
             for t in ad.nla_tracks:
                 t.mute = True
                 for st in t.strips:
                     st.mute = True
+        # reset every bone to identity: muting NLA is not enough, a leftover action or a
+        # posed basis still deforms the mesh and made the rest render look bent
+        for pb in arm[0].pose.bones:
+            pb.rotation_mode = 'QUATERNION'
+            pb.rotation_quaternion = (1, 0, 0, 0)
+            pb.location = (0, 0, 0)
+            pb.scale = (1, 1, 1)
+        bpy.context.view_layer.update()
     bpy.context.scene.frame_set(frame)
 
     # the glTF importer adds an Icosphere bone-display helper (a 2 m sphere at the origin).
