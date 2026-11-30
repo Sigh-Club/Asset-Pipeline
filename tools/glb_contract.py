@@ -23,7 +23,17 @@ import struct
 import sys
 from pathlib import Path
 
-REQUIRED_CLIPS = ["idle", "walk", "run", "aim", "fire", "reload", "hit", "death", "melee"]
+# the rig's full clip contract - the gate used to accept 9 of these and wave the rest through
+REQUIRED_CLIPS = [
+    "aim", "cover_exit_low_stepout", "cover_exit_ninety", "cover_exit_ninety_stay",
+    "cover_exit_oneeighty", "cover_exit_zero", "cover_high_l_fire", "cover_high_l_idle",
+    "cover_high_r_fire", "cover_high_r_idle", "cover_low_l_idle", "cover_low_r_idle",
+    "cover_switch_hl_hr", "cover_switch_ll_lr", "crouch_idle", "death", "fire",
+    "flanked_idle", "flinch_a", "flinch_b", "hit", "idle", "melee", "panic_loop",
+    "panic_start", "panic_stop", "peek_l", "peek_r", "reload", "run", "walk",
+]
+# a clip whose samplers never vary is present in name only
+MIN_CLIP_MOTION = 0.01
 PLACEHOLDER_MATERIALS = {"proof_clay", "material", "Material", "default", "Default-Material"}
 
 # Contract values, per docs/ASSET_PIPELINE_ROADMAP.md §2 and §4.
@@ -97,6 +107,44 @@ def image_bytes(gltf, bin_chunk, index):
     return bin_chunk[start:start + view["byteLength"]]
 
 
+def accessor_floats(gltf, bin_chunk, index):
+    """Read a float accessor out of the binary chunk (min/max alone cannot show motion)."""
+    import struct
+    acc = gltf["accessors"][index]
+    bv = gltf["bufferViews"][acc["bufferView"]]
+    ncomp = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4}.get(acc["type"], 1)
+    if acc.get("componentType") != 5126:      # float only; animation samplers are float
+        return []
+    start = bv.get("byteOffset", 0) + acc.get("byteOffset", 0)
+    stride = bv.get("byteStride") or ncomp * 4
+    out = []
+    for i in range(acc["count"]):
+        off = start + i * stride
+        out.append(struct.unpack_from("<" + "f" * ncomp, bin_chunk, off))
+    return out
+
+
+def clip_motion(gltf, bin_chunk, anim):
+    """Largest per-channel spread in a clip. A clip whose every sampler is constant is
+    structurally present and semantically empty - which is exactly how 31 dead clips passed
+    a gate that only checked their names."""
+    worst = 0.0
+    channels = 0
+    for ch in anim.get("channels", []):
+        smp = anim["samplers"][ch["sampler"]]
+        try:
+            vals = accessor_floats(gltf, bin_chunk, smp["output"])
+        except (KeyError, IndexError):
+            continue
+        if not vals:
+            continue
+        channels += 1
+        for c in range(len(vals[0])):
+            col = [v[c] for v in vals]
+            worst = max(worst, max(col) - min(col))
+    return worst, channels
+
+
 def analyse(path: Path, kind: str):
     gltf, bin_chunk, size = read_glb(path)
     limits = LIMITS[kind]
@@ -126,6 +174,10 @@ def analyse(path: Path, kind: str):
                 materials.append(gltf["materials"][mat].get("name", f"material_{mat}"))
 
     clips = [a.get("name", "") for a in gltf.get("animations", [])]
+    motion = {}
+    for a in gltf.get("animations", []):
+        spread, nch = clip_motion(gltf, bin_chunk, a)
+        motion[a.get("name", "")] = {"spread": round(spread, 5), "channels": nch}
     skins = gltf.get("skins", [])
     joints = max((len(s.get("joints", [])) for s in skins), default=0)
     textures = gltf.get("textures", [])
@@ -157,6 +209,7 @@ def analyse(path: Path, kind: str):
         "tris": tris,
         "materials": sorted(set(materials)),
         "clips": clips,
+        "clip_motion": motion,
         "skins": len(skins),
         "joints": joints,
         "textures": len(textures),
@@ -198,6 +251,21 @@ def analyse(path: Path, kind: str):
     missing_clips = [c for c in limits["need_clips"] if c not in clips]
     if missing_clips:
         report["errors"].append("missing animation clips: " + ", ".join(missing_clips))
+    dead = [c for c in limits["need_clips"]
+            if c in motion and motion[c]["channels"] and motion[c]["spread"] < MIN_CLIP_MOTION]
+    if dead:
+        report["errors"].append(
+            f"{len(dead)} clip(s) have no motion - every sampler is constant: "
+            + ", ".join(sorted(dead)[:6]) + (" ..." if len(dead) > 6 else ""))
+    unread = [c for c in limits["need_clips"] if c in motion and not motion[c]["channels"]]
+    if unread:
+        report["warnings"].append("clips with no readable samplers: " + ", ".join(sorted(unread)))
+    if limits["skinned"] and report["info"]["bounds_min"]:
+        foot = report["info"]["bounds_min"][1]     # glTF is Y-up: feet must sit on Y=0
+        if abs(foot) > 0.02:
+            report["errors"].append(
+                f"origin not grounded: min Y {foot:.3f} (feet must be at Y=0; "
+                "the unit is centred, so it will float or sink in game)")
     placeholder = sorted(set(materials) & PLACEHOLDER_MATERIALS)
     if placeholder and limits["need_texture"]:
         report["errors"].append("placeholder material(s): " + ", ".join(placeholder))
