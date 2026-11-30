@@ -209,18 +209,19 @@ def s4_envelope(R, base, axis, length, fwd, side, clearance, thickness, n, bound
     columns = len(R[0])
     rings = []
     for i, row in enumerate(R):
-        # robust extent: with the arms inside the torso slab a plain max gave a 628 mm
-        # cuirass, because one ray hit a hand. The 85th percentile is the body.
+        # The envelope must FOLLOW the measured body, not override it: taking the extent from
+        # the whole ring let one arm hit set a large radius for every angle, and the shell
+        # came out as a flared cone. So the shell is the measured radius plus clearance, with
+        # only a mild superellipse blend to square it off.
         srt = sorted(row)
         a = srt[min(len(srt) - 1, int(len(srt) * 0.85))] + clearance + thickness
-        b = a
         pts = []
         for j, r in enumerate(row):
             th = D(-180 + 360.0 * j / columns)
             ct, st = math.cos(th), math.sin(th)
-            r_se = ((abs(ct / a) ** n + abs(st / b) ** n) ** (-1.0 / n))
-            r_env = max(r_se, r + clearance + thickness)
-            pts.append(r_env)
+            r_se = ((abs(ct / a) ** n + abs(st / a) ** n) ** (-1.0 / n))
+            body_r = r + clearance + thickness
+            pts.append(body_r + 0.25 * max(0.0, r_se - body_r))
         # smooth along theta twice so the silhouette is not a per-ray staircase
         for _ in range(2):
             pts = [(pts[(j - 1) % columns] + 2 * pts[j] + pts[(j + 1) % columns]) / 4.0
