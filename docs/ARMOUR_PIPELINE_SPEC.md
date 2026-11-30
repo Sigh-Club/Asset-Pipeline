@@ -150,3 +150,35 @@ the tooling. The asset we wanted existed and we were not using it.
 
 What it still needs: bind to the rig, attach the 31 clips, clean the projected texture, and
 pose the arms down from the T-pose it was generated in.
+
+## Flat colour destroys the read: the reconstruction's design is painted, not modelled
+
+Tested replacing the patchy projected texture with flat palette colour, which is what a 2008
+asset is supposed to be. The result was a featureless blob. Three-way comparison committed at
+`review/three_way_reference_textured_flat.jpg`:
+
+    reference sheet | reconstruction with its projected texture | same model with flat colour
+
+With the texture the model reads: helmet, chest plate, pauldrons, belt, kneepads, boots.
+Without it, nothing reads at all.
+
+**The conclusion is uncomfortable and important.** The reconstruction is a smooth sculpt whose
+entire design lives in the painted texture. Its geometry carries no panel lines, no plate
+boundaries and no crisp edges — at 10k triangles it is soft, and every piece of design
+information is in the image.
+
+That is the opposite of a 2008 asset, where the armour language is *modelled*: separate plates,
+rims, bevels, visible seams. Flat colour works there because the geometry supplies the detail.
+
+So neither asset alone is right:
+
+- the reconstruction has the proportions and the painted design, but soft geometry
+- our procedural kit has crisp plate edges, but invented shapes
+
+The correct hybrid, in order:
+
+1. keep the reconstruction's projected texture — it is the design
+2. add modelled plate boundaries and rims to its armour regions using the envelope generator,
+   fitted to the reconstruction rather than to the MPFB body
+3. bake the reconstruction's colour onto those plates so the painted design lands on crisp
+   geometry
