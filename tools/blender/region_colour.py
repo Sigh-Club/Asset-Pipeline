@@ -30,6 +30,27 @@ BANDS = [
     (0.08, (0.282, 0.376, 0.471)),   # shins
     (0.00, (0.149, 0.161, 0.180)),   # boots
 ]
+GOLD = (0.831, 0.686, 0.216)
+VISOR = (0.520, 0.820, 0.900)
+
+
+def accent(zf, normal, x_abs_frac):
+    """The sheet's focal points: a lit visor and acid-gold trim on rims and edges.
+
+    zf is height fraction, normal the world face normal, x_abs_frac the distance from the
+    centreline as a fraction of height.
+    """
+    # visor: a narrow slit across the front of the helm, not a face patch
+    if 0.872 <= zf <= 0.898 and normal.y < -0.55 and x_abs_frac < 0.055:
+        return VISOR
+    # gold: thin trim only - wide bands read as stripes, not edging
+    if 0.800 <= zf <= 0.818 and x_abs_frac > 0.120:
+        return GOLD
+    if 0.536 <= zf <= 0.550:
+        return GOLD
+    if 0.306 <= zf <= 0.320:
+        return GOLD
+    return None
 
 
 def args():
@@ -70,7 +91,10 @@ def main():
     drawn = 0
     for poly in me.polygons:
         c = ob.matrix_world @ poly.center
-        rgb = colour_for((c.z - zlo) / H)
+        zf = (c.z - zlo) / H
+        n = (ob.matrix_world.to_3x3() @ poly.normal).normalized()
+        xf = abs(c.x - (sum(p.x for p in pts) / len(pts))) / H
+        rgb = accent(zf, n, xf) or colour_for(zf)
         uvs = [uv[li].uv for li in poly.loop_indices]
         for i in range(1, len(uvs) - 1):
             tri = [(uvs[0].x, uvs[0].y), (uvs[i].x, uvs[i].y), (uvs[i + 1].x, uvs[i + 1].y)]
