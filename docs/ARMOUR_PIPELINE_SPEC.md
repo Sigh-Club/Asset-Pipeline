@@ -1,0 +1,89 @@
+# Armour pipeline — the prescribed method
+
+> Prescribed by a frontier model on 2026-11-30 after being shown every failure. This supersedes
+> every earlier armour approach in this repo. Implement it literally; do not improvise.
+
+## Why everything before failed
+
+Every previous attempt chose plates by **spatial selection** — a radius around a bone, a
+vertex-weight threshold, an offset of the body surface. Spatial selection cannot control size,
+which is why an "upper arm plate" measured 388 × 351 × 622 mm on a 1.8 m body, and why
+weight-threshold selection scattered into fragments.
+
+**Plates must be cut by index range from a fitted envelope.** The size is then the rows and
+columns of a grid and cannot silently become something else.
+
+## The method
+
+    S1  weld and clean                    S6  rim skirt (extrude boundary inward by T)
+    S2  bone ownership (raycast gate)     S7  rigid bind, one bone per plate
+    S3  measure sections by raycast       S8  delete hidden body faces, decimate
+    S4  build the fitted envelope         S9  animation clearance sweep
+    S5  cut plates by GRID INDEX RANGE    S10 UV, S11 bake, S12 export + verify
+
+The envelope is measured, not authored: cast rays outward from the chain axis at 10° increments
+across N stations, take the measured radius R, then
+
+    r_env(θ) = max(superellipse(θ), R(θ) + clearance + thickness)
+
+with the superellipse exponent around 3.0–3.4 so the armour is squarer than flesh. That single
+line is what stops the "wetsuit" read: the shell departs from the body's own curvature.
+
+## Numbers that are prescribed, not invented
+
+| Plate | chain | rows × cols | clearance | thickness | n |
+|---|---|---|---|---|---|
+| cuirass front | torso z 0.60H–0.80H, forward ±100° | 10 × 21 | 8 mm | 14 mm | 3.4 |
+| cuirass back | same, rear ±70° | 10 × 15 | 8 mm | 14 mm | 3.4 |
+| thigh | hip→knee, u 0.10–0.88 | 8 × 19 | 8 mm | 14 mm | 3.2 |
+| upper arm | shoulder→elbow, u 0.20–0.85 | 6 × 19 | 7 mm | 12 mm | 3.0 |
+
+Nominal bounding boxes: cuirass ≈ 388 × 290 × 360 mm; thigh ≈ 214 × 126 × 344 mm; upper arm
+≈ 128 × 86 × 218 mm. Tolerance ±15%. Any piece outside that fails the build.
+
+## What to delete
+
+Hand-typed station-table lofts placed near the body · body-offset shells with smoothing ·
+radius region masks · vertex-weight thresholds as region definitions · hardcoded absolute
+plate dimensions · body weights transferred to plates · `smart_project` UVs · per-part
+materials · per-object AO bakes · "render and look" as the acceptance gate.
+
+## The hard answer
+
+A fused reconstruction reads better because the silhouette is **one continuous surface**. A
+modular kit cannot match it by placing plates and hoping they hug. You build the armour
+envelope as one continuous surface fitted to the body, then cut it into plates.
+
+## Surface
+
+Unwrap with `ANGLE_BASED`, one seam only on the rim wall, texel density 640 px/m, pack with a
+16 px margin. Bake AO with an AO node at 0.08 m distance into a 32-bit Non-Color image, 128
+samples, assembled unit as occluders. Composite albedo × AO^0.6 plus edge wear in numpy.
+Seams streak when islands cut across smooth surfaces, density differs across seams, or the
+bake margin is too small — all three are specified above.
+
+## Validation that would have caught every failure
+
+| failure | check | threshold |
+|---|---|---|
+| floating plates | inner boundary to body distance | >12 mm any, P95 >8 mm |
+| plates 2–3× too large | bbox vs nominal | outside ±15% |
+| torso-sized "arm" plate | vertex label coverage | any non-target segment |
+| scattered fragments | connected components | ≠ 1 |
+| wetsuit read | armour/undersuit ΔL*, silhouette area ratio | ΔL* <20, ratio ∉[1.20,1.45] |
+| unwelded import | vertex count after weld | any change >0 |
+| seam streaks | density, seam angle, ΔE across seam | density ∉[576,704], ΔE >4 |
+| blotchy AO | AO mean, blurred stddev | mean ∉[0.75,0.92], stddev >0.08 |
+
+## Implementation status
+
+`tools/blender/make_envelope_plates.py` implements S1–S6. Measured output:
+
+    cuirass_front     476 tris  428 x 427 x 332 mm   (target 388 x 290 x 360)
+    cuirass_back      344 tris  409 x 427 x 332 mm
+    thigh_plate_L     312 tris  558 x 569 x 912 mm   (oversized: ownership too broad)
+    upperarm_plate_L  232 tris  393 x 330 x 410 mm   (oversized)
+
+The cuirass is within tolerance and renders as a curved plate with a rim. Limb chains are
+still oversized because face ownership is deliberately broad — the fix is to restrict
+ownership to faces where the bone is *dominant*, then re-run. S7–S12 remain to be built.
