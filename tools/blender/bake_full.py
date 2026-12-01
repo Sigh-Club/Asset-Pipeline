@@ -45,10 +45,22 @@ def main():
     bm.to_mesh(lo.data); bm.free()
     print(f"[bake] welded {n0} -> {len(lo.data.vertices)} verts")
 
+    # KEEP the inherited UVs. The high-poly carries a proper concept atlas layout and
+    # decimation preserves it; smart_project was throwing that away and fragmenting the mesh
+    # into hundreds of tiny islands, which is what made per-texel painting mottled.
+    # The inherited atlas covers only part of the surface, and smart_project fragments the
+    # mesh into hundreds of tiny islands. A lightmap pack is the tool built for bake targets:
+    # full coverage, non-overlapping, with real margins.
+    while lo.data.uv_layers:
+        lo.data.uv_layers.remove(lo.data.uv_layers[0])
+    lo.data.uv_layers.new(name="lightmap")
     bpy.ops.object.mode_set(mode='EDIT')
     bpy.ops.mesh.select_all(action='SELECT')
-    bpy.ops.uv.smart_project(angle_limit=1.15, island_margin=0.008)
+    # smart_project gives a few large islands; lightmap_pack gives one island PER FACE, which
+    # fragments the colour into a camouflage. For a colour atlas smart_project is correct.
+    bpy.ops.uv.smart_project(angle_limit=1.15, island_margin=0.01)
     bpy.ops.object.mode_set(mode='OBJECT')
+    print(f"[bake] unwrapped: {len(lo.data.uv_layers[0].data)} loops")
     for p in lo.data.polygons:
         p.use_smooth = True
 
