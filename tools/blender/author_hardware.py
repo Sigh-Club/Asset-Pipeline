@@ -25,6 +25,7 @@ FORGE = (0.188, 0.282, 0.376)
 DEEP = (0.282, 0.376, 0.471)
 GOLD = (0.831, 0.686, 0.216)
 GUN = (0.149, 0.161, 0.180)
+VISOR = (0.520, 0.820, 0.900)
 
 
 def args():
@@ -166,6 +167,78 @@ def main():
         box("rifle_grip",     0.045, 0.06, 0.11, (hx, ry + 0.09, rz - 0.09), GUN),
     ]
     made += parts
+
+    # ---- the remaining elements: helm, pauldrons, thigh and shin plates, boots ----
+    # Every named element on the sheet is a separate hard-surface piece. Leaving any of them
+    # to the smooth sculpt is what makes the result read as a mannequin.
+    def region(zf0, zf1, halfw):
+        sel = [p for p in allv
+               if zf0 <= (p.z - lo.z) / H <= zf1 and abs(p.x - cx) < halfw * H]
+        if not sel:
+            return None
+        a = Vector((min(p.x for p in sel), min(p.y for p in sel), min(p.z for p in sel)))
+        b = Vector((max(p.x for p in sel), max(p.y for p in sel), max(p.z for p in sel)))
+        return a, b
+
+    # helm: encloses the head, with a brow band and a visor slot
+    hr = region(0.86, 1.00, 0.10)
+    if hr:
+        rlo, rhi = hr
+        hh = (rhi.z - rlo.z) * 1.18
+        helm = plate("helm_shell", (rhi.x - rlo.x) * 1.55, (rhi.y - rlo.y) * 1.45, hh * 1.15,
+                     rlo.z - 0.02, FORGE, taper=0.72, n=2.4)
+        helm.location.x = (rlo.x + rhi.x) * 0.5
+        helm.location.y = (rlo.y + rhi.y) * 0.5
+        made.append(helm)
+        brow = plate("helm_brow", (rhi.x - rlo.x) * 1.60, (rhi.y - rlo.y) * 0.70, 0.034,
+                     rlo.z + hh * 0.60, DEEP, taper=1.0, n=2.6)
+        brow.location.x = (rlo.x + rhi.x) * 0.5
+        brow.location.y = rlo.y + (rhi.y - rlo.y) * 0.18
+        made.append(brow)
+        visor = box("helm_visor", (rhi.x - rlo.x) * 0.72, 0.020, 0.034,
+                    ((rlo.x + rhi.x) * 0.5, rlo.y + (rhi.y - rlo.y) * 0.16, rlo.z + hh * 0.60), VISOR)
+        made.append(visor)
+
+    # pauldrons: one per shoulder, wide and overlapping the upper arm
+    for side, sx in (("L", 1.0), ("R", -1.0)):
+        pr = region(0.72, 0.84, 0.30)
+        if pr:
+            rlo, rhi = pr
+            half = 0.5 * (rhi.x - rlo.x)
+            pw = half * 0.92
+            p = plate(f"pauldron_{side}", pw, (rhi.y - rlo.y) * 0.92, 0.20,
+                      rlo.z + (rhi.z - rlo.z) * 0.15, FORGE, taper=0.80, n=2.4)
+            p.location.x = cx + sx * half * 0.80
+            p.location.y = (rlo.y + rhi.y) * 0.5
+            made.append(p)
+
+    # thigh and shin plates, per leg
+    for side, sx in (("L", 1.0), ("R", -1.0)):
+        for nm, z0, z1, hgt, rgb in ((f"thigh_plate_{side}", 0.30, 0.46, 0.26, DEEP),
+                                     (f"shin_plate_{side}", 0.10, 0.26, 0.22, DEEP)):
+            r = region(z0, z1, 0.20)
+            if not r:
+                continue
+            rlo, rhi = r
+            half = 0.5 * (rhi.x - rlo.x)
+            pl = plate(nm, half * 0.78, (rhi.y - rlo.y) * 0.92, hgt * 1.15,
+                       rlo.z + (rhi.z - rlo.z) * 0.10, rgb, taper=0.86, n=2.6)
+            pl.location.x = cx + sx * half * 0.48
+            pl.location.y = (rlo.y + rhi.y) * 0.5
+            made.append(pl)
+
+    # boots
+    for side, sx in (("L", 1.0), ("R", -1.0)):
+        r = region(0.00, 0.06, 0.20)
+        if not r:
+            continue
+        rlo, rhi = r
+        half = 0.5 * (rhi.x - rlo.x)
+        bt = plate(f"boot_{side}", half * 0.80, (rhi.y - rlo.y) * 1.15, (rhi.z - rlo.z) * 1.25,
+                   rlo.z, GUN, taper=0.92, n=3.0)
+        bt.location.x = cx + sx * half * 0.48
+        bt.location.y = (rlo.y + rhi.y) * 0.5
+        made.append(bt)
 
     tris = 0
     for ob in made:
