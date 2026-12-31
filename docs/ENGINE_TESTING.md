@@ -39,9 +39,10 @@ The decoded Retribution motion trees are the timing authority for two engine tab
 - `clipMarkers` fire release in 0.05–0.25, melee contact in 0.28–0.72, reload insert in 0.40–0.85,
   gait steps ~half a cycle apart.
 
-Not in our engine yet (recorded in KNOWN-ISSUES): DoW2 death blends from animation into ragdoll
-(`death_type = ragdoll`, `phys_ragdoll_begin/end` bone triggers); our death is animation to final
-pose only.
+DoW2 death blends from animation into a ragdoll (`death_type = ragdoll`, `phys_ragdoll_begin/end`).
+Our engine has no rigid bodies: `deathSettle.ts` (Jest `deathSettle.test.ts`) runs a kinematic
+ragdoll — particles for pelvis/spine/head, arms and legs fall with gravity, floor friction and bone
+length constraints for 1.0 s after the death clip ends, and the skeleton aims at them.
 
 ## What each new engine element is proved by
 
