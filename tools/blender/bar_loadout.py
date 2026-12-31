@@ -191,7 +191,7 @@ def lower_body(rig,rest,key,name,frame,last,bob,profile):
             key(ball,T(end)@spin('Z',yaw)@spin('X',roll+toe_roll)@rest[ball].to_3x3().to_4x4())
     if low or gait or name in ('idle','aim','fire','reload','cover_high_l_idle','cover_high_r_idle','cover_high_l_fire','cover_high_r_fire'):
         pivot=rest['spine_01'].translation
-        lean=((.58 if name=='run' else .40)+.035*math.sin(phase*2)) if gait else pitch
+        lean=((.66 if name=='run' else .50)+.035*math.sin(phase*2)) if gait else pitch
         sign=-1 if '_r' in name else 1
         # Distribute the torso bend across the spine chain + neck so every segment
         # articulates (assigning all bones one world orientation cancelled the local

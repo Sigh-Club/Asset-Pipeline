@@ -324,6 +324,19 @@ def author(name, keys):
                     pb.rotation_mode='QUATERNION'
                     pb.rotation_quaternion=base_pose.get(pb.name,pb.rotation_quaternion)@Euler((math.radians(deg*amt),0,0),'XYZ').to_quaternion()
                     pb.keyframe_insert('rotation_quaternion',frame=frame)
+        if name in ('walk','run'):
+            # shoulder swing + neck nod give the gait upper-body life the legs alone lack.
+            phase=math.tau*(frame-1)/(keys[-1][0]-1)
+            sw=math.sin(phase)
+            for bone,ang in (('clavicle_l',-12.),('clavicle_r',12.)):
+                pb=rig.pose.bones[bone]
+                pb.rotation_mode='QUATERNION'
+                pb.rotation_quaternion=base_pose.get(pb.name,pb.rotation_quaternion)@Euler((0,0,math.radians(ang*sw)),'XYZ').to_quaternion()
+                pb.keyframe_insert('rotation_quaternion',frame=frame)
+            pb=rig.pose.bones['neck_01']
+            pb.rotation_mode='QUATERNION'
+            pb.rotation_quaternion=base_pose.get(pb.name,pb.rotation_quaternion)@Euler((math.radians(-9+4*math.sin(2*phase)),0,0),'XYZ').to_quaternion()
+            pb.keyframe_insert('rotation_quaternion',frame=frame)
         if name=='melee':
             u=(frame-1)/max(1.,keys[-1][0]-1)
             swing=math.sin(math.pi*u)

@@ -21,6 +21,7 @@ def ready(name,frame):
         # wind-up to frame 14, then recover (32-frame clip)
         return min(1.,max(0.,(frame-2)/9.)) if frame<=14 else max(0.,1.-(frame-14)/16.)
     if name=='hit':return max(0.,1.-abs(frame-4)/9.)
+    if name in ('flinch_a','flinch_b'):return max(0.,1.-abs(frame-4)/10.)
     if name.startswith('cover_high_'):
         return .58+.42*sin(pi*(frame-1)/15)**2 if name.endswith('fire') else .58
     if name!='aim':return 0.
@@ -38,7 +39,7 @@ def stance(profile,name,frame,last,low,reach):
         target=profile['aim'][channel]
         return (neutral+(target-neutral)*aim)*(1-low)+profile['cover'][channel]*low
     breathe=(1-cos(phase))*.5 if name=='idle' else 0.
-    impulse={2:1.,3:.72,4:.32,5:.08}.get(frame,0) if name=='fire' else (ready(name,frame) if name=='hit' else 0.)
+    impulse={2:1.,3:.72,4:.32,5:.08}.get(frame,0) if name=='fire' else (ready(name,frame) if name=='hit' or name.startswith('flinch') else 0.)
     lateral=blend('lateral')+.009*breathe
     if low:lateral+=(-.051 if '_r' in name else .012)*low
     shift=Vector((lateral*side,-blend('forward')+.018*impulse,-blend('sink')+.004*breathe))*reach
@@ -51,7 +52,7 @@ def stance(profile,name,frame,last,low,reach):
         shift.z-=.014*(1-cos(phase*2))*reach
         pitch+=radians(5.5)*breathe
         twist+=radians(13.0)*sin(phase)
-    if name=='hit':
+    if name=='hit' or name.startswith('flinch'):
         shift.y-=.075*impulse*reach
         shift.z-=.055*impulse*reach
     if name=='melee':
