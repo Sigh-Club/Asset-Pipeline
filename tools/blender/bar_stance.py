@@ -45,15 +45,22 @@ def stance(profile,name,frame,last,low,reach):
     pitch=radians(blend('pitch')-1.4*breathe-2.1*impulse)
     twist=radians(blend('twist'))*side
     if name=='idle':
-        # idle holds weight: slow side-to-side sway, breathing, small surge (DoW2 idles move).
-        shift.x+=.045*sin(phase)*reach
-        shift.y-=.020*sin(phase)*reach
-        shift.z-=.004*(1-cos(phase*2))*reach
-        pitch+=radians(3.2)*breathe
-        twist+=radians(6.0)*sin(phase)
+        # idle holds weight: side-to-side sway through the knees, breathing, small surge.
+        shift.x+=.075*sin(phase)*reach
+        shift.y-=.045*sin(phase)*reach
+        shift.z-=.014*(1-cos(phase*2))*reach
+        pitch+=radians(5.5)*breathe
+        twist+=radians(13.0)*sin(phase)
     if name=='hit':
-        shift.y-=.055*impulse*reach
-        shift.z-=.035*impulse*reach
+        shift.y-=.075*impulse*reach
+        shift.z-=.055*impulse*reach
+    if name=='reload':
+        u=(frame-1)/max(1.,float(last-1))
+        dip=sin(pi*u)
+        shift.z-=.055*dip*reach
+        shift.y+=.045*dip*reach
+        pitch+=radians(9.0)*dip
+        twist+=radians(10.0)*dip*side
     if low and '_r' in name:twist-=2*radians(profile['cover']['twist'])*low
     if name.startswith('cover_high_'):
         direction=-1 if '_r_' in name else 1

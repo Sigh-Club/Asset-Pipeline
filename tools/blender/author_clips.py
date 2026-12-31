@@ -37,8 +37,8 @@ CROUCH = pose(pelvis=(6, 0, 0), spine_01=(8, 0, 0), spine_02=(6, 0, 0), chest=(4
               upperarm_R=(-40, 8, -12), lowerarm_R=(-60, 0, 0),
               upperarm_L=(-34, -10, 14), lowerarm_L=(-58, 0, 0))
 # Hit reaction: torso folds back and twists (spine chain 3 bones), head snaps, hips give.
-HIT = pose(spine_01=(-14, 4, 8), spine_02=(-12, 4, 10), chest=(-8, 3, 12), neck_01=(6, 0, 0),
-           head=(18, 0, -12), thigh_L=(8, 0, 0), thigh_R=(-6, 0, 0))
+HIT = pose(spine_01=(-20, 6, 10), spine_02=(-16, 5, 12), chest=(-10, 4, 14), neck_01=(8, 0, 0),
+           head=(22, 0, -14), thigh_L=(10, 0, 0), thigh_R=(-8, 0, 0))
 # Final death pose: torso collapsed and rolled, head thrown, knees folded under the body.
 DEATH_END = pose(pelvis=(86, 0, 8), spine_01=(-8, 0, 8), spine_02=(-6, 0, 6), chest=(-4, 0, 8),
                  neck_01=(-8, 0, 0), head=(-16, 0, 18),
@@ -51,10 +51,12 @@ def locomotion(phase, swing=28.0, lift=18.0, lean=6.0, arm=22.0, bob=0.02):
     s = math.sin(phase * math.tau)
     c = math.cos(phase * math.tau)
     return {
-        "pelvis": (D(lean * 0.4), D(3 * s), D(0)),
-        "spine_01": (D(lean * 0.3), D(-2 * s), D(0)),
-        "chest": (D(lean * 0.3), D(-4 * s), D(0)),
-        "head": (D(-lean * 0.5), D(2 * s), D(0)),
+        "pelvis": (D(lean * 0.4), D(5 * s), D(3 * c)),
+        "spine_01": (D(lean * 0.3), D(-4 * s), D(2 * c)),
+        "spine_02": (D(lean * 0.2), D(-3 * s), D(0)),
+        "chest": (D(lean * 0.3), D(-6 * s), D(0)),
+        "neck_01": (D(-lean * 0.2), D(2 * s), D(0)),
+        "head": (D(-lean * 0.5), D(4 * s), D(0)),
         "thigh_L": (D(swing * s), D(0), D(2)),
         "thigh_R": (D(-swing * s), D(0), D(-2)),
         "shin_L": (D(lift * max(0.0, -s)), D(0), D(0)),
@@ -112,9 +114,10 @@ def build_clip_list():
                           (34, DEATH_END, -0.62), (40, DEATH_END, -0.63)]),
         oneshot("crouch_idle", [(1, CROUCH, -0.30), (14, blend(CROUCH, AIM, 0.15), -0.30),
                                 (25, CROUCH, -0.30)]),
-        oneshot("flinch_a", [(1, RELAX, 0.0), (3, blend(RELAX, HIT, 0.4), -0.006), (9, RELAX, 0.0)]),
-        oneshot("flinch_b", [(1, RELAX, 0.0), (3, blend(RELAX, HIT, 0.25), -0.004),
-                             (7, blend(RELAX, HIT, 0.35), -0.005), (12, RELAX, 0.0)]),
+        oneshot("flinch_a", [(1, RELAX, 0.0), (4, blend(RELAX, HIT, 0.75), -0.02), (10, blend(RELAX, HIT, 0.3), -0.008),
+                             (16, RELAX, 0.0)]),
+        oneshot("flinch_b", [(1, RELAX, 0.0), (4, blend(RELAX, HIT, 0.55), -0.015),
+                             (10, blend(RELAX, HIT, 0.7), -0.02), (18, RELAX, 0.0)]),
         oneshot("panic_start", [(1, RELAX, 0.0), (6, blend(RELAX, HIT, 0.5), -0.01), (12, HIT, -0.012)]),
         oneshot("panic_loop", [(1, HIT, -0.012), (8, blend(HIT, RELAX, 0.4), -0.006),
                                (16, HIT, -0.012)]),

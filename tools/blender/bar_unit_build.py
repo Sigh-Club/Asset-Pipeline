@@ -270,6 +270,9 @@ def author(name, keys):
                 raised=raised@T((0.,-.12*strength,.02*strength))@spin('X',.35*strength)
             carry=upper@T((.001,-.26,1.155))@spin('Z',-.39)@spin('Y',.442)
             prop=carry.lerp(raised,strength)
+        if name=='idle':
+            ph=math.tau*(frame-1)/(keys[-1][0]-1)
+            prop=upper@T((.001+.012*math.sin(ph),-.26-.010*math.sin(ph),1.155+.008*math.sin(ph)))@spin('Z',-.39+.05*math.sin(ph))@spin('Y',.442)@spin('X',.06*math.sin(ph))
         if name=='death':
             a=max(0.,min(1.,(frame-4)/(keys[-1][0]-4)))
             prop=prop@T((0.,-.045*a,-.05*a))
@@ -295,6 +298,27 @@ def author(name, keys):
                 raise ValueError(f'{name} frame {frame}: grip out of reach for {side}')
             for n,m in solved:
                 key(n,m)
+        if name=='death':
+            # Arms go slack and splay during the fall: local rotations on top of the solve.
+            amt=max(0.,min(1.,(frame-4)/(keys[-1][0]-4)))
+            amt=amt*amt*(3-2*amt)
+            for bone,ang in (('upperarm_l',-58.),('upperarm_r',-50.),('lowerarm_l',-36.),
+                             ('lowerarm_r',-42.),('hand_l',-22.),('hand_r',-22.)):
+                pb=rig.pose.bones[bone]
+                pb.rotation_mode='QUATERNION'
+                pb.rotation_quaternion=pb.rotation_quaternion@Euler((math.radians(ang*amt),0,0),'XYZ').to_quaternion()
+                pb.keyframe_insert('rotation_quaternion',frame=frame)
+            for bone,ang in (('clavicle_l',16.),('clavicle_r',-16.)):
+                pb=rig.pose.bones[bone]
+                pb.rotation_mode='QUATERNION'
+                pb.rotation_quaternion=pb.rotation_quaternion@Euler((0,0,math.radians(ang*amt)),'XYZ').to_quaternion()
+                pb.keyframe_insert('rotation_quaternion',frame=frame)
+            # Hands go slack: fingers extend/curl open as the weapon drops.
+            for pb in rig.pose.bones:
+                if pb.name.startswith(('index','middle','ring','pinky','thumb')):
+                    pb.rotation_mode='QUATERNION'
+                    pb.rotation_quaternion=pb.rotation_quaternion@Euler((math.radians(-18*amt),0,0),'XYZ').to_quaternion()
+                    pb.keyframe_insert('rotation_quaternion',frame=frame)
         if frame==keys[0][0]:
             for n,m in fingers.items():key(n,prop@m)
         if name.startswith('cover_low_'):
