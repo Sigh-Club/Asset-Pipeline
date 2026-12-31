@@ -21,6 +21,28 @@ constant, and a number is only a verdict when the command that produced it can b
 Python certify (`pytest tools/ -q`, `trap_audit.py --strict`, frontier briefs, concept inventory,
 `docs-layout-check`) stays the asset-side gate; it does not test the renderer.
 
+## DoW2 motion-tree timing reference (source-derived)
+
+The decoded Retribution motion trees are the timing authority for two engine tables
+(`tools/source_import/motiontree_reference.py` -> `configs/anim/dow2_motiontree_reference.json`):
+
+| measured in the source | value |
+|---|---|
+| motion trees parsed | 728 |
+| transition blends (`FOLDTRNS > DATADATA v4`) | 5,317 — p10 **0.1 s**, median **0.2 s**, p90 0.2 s, max 2.0 s |
+| clip events (`FOLDEVCT > DATAEVNT`) | 8,766 — normalised time median 0.4 |
+| named event medians | `att_weap_ranged_fire_sfx` 0.101, `att_sfx_weap_ranged_fire` 0.2, `trigger_melee_swing` 0.7, `att_sfx_weap_swing` 0.286, `sfx_reload_clink` 0.5, `sfx_reload_cock` 0.84 |
+
+`tools/test_animation_reference.py` binds our metadata to it:
+- every `ANIM_TRANSITIONS` fade must be ≥ the source p10 (0.1 s) and ≤ 0.35 s, table median
+  inside the source band (this failed at 0.05–0.06 s for `fire`/`hit`/`flinch_*`; raised to 0.1 s);
+- `clipMarkers` fire release in 0.05–0.25, melee contact in 0.28–0.72, reload insert in 0.40–0.85,
+  gait steps ~half a cycle apart.
+
+Not in our engine yet (recorded in KNOWN-ISSUES): DoW2 death blends from animation into ragdoll
+(`death_type = ragdoll`, `phys_ragdoll_begin/end` bone triggers); our death is animation to final
+pose only.
+
 ## What each new engine element is proved by
 
 | Element | Deterministic proof | Rendered proof | Threshold |
