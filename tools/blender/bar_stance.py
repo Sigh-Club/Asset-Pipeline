@@ -18,10 +18,10 @@ def ready(name,frame):
     if name in LOW_SHOTS:return lift_weight(frame)
     if name in ('fire','reload'):return 1.
     if name=='melee':
-        # wind-up to frame 14, then recover (32-frame clip)
-        return min(1.,max(0.,(frame-2)/9.)) if frame<=14 else max(0.,1.-(frame-14)/16.)
-    if name=='hit':return max(0.,1.-abs(frame-4)/9.)
-    if name in ('flinch_a','flinch_b'):return max(0.,1.-abs(frame-4)/10.)
+        # wind-up to frame 17, then recover (38-frame clip)
+        return min(1.,max(0.,(frame-2)/15.)) if frame<=17 else max(0.,1.-(frame-17)/21.)
+    if name=='hit':return max(0.,1.-abs(frame-7)/11.)
+    if name in ('flinch_a','flinch_b'):return max(0.,1.-abs(frame-3)/8.)
     if name.startswith('cover_high_'):
         return .58+.42*sin(pi*(frame-1)/15)**2 if name.endswith('fire') else .58
     if name!='aim':return 0.
