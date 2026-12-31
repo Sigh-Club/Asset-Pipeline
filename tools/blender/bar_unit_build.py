@@ -263,13 +263,37 @@ def author(name, keys):
             pivot=upper@Vector((-.062,-.144+recoil,1.435+lift))
             raised=T(pivot)@spin('Z',-1.51)@spin('Y',.025)
             if name in LOW_SHOTS:raised=raised@spin("Y",-.15)
+            if name=='reload':
+                d=math.sin(math.pi*(frame-1)/(keys[-1][0]-1))
+                raised=raised@spin('X',-.45*d)@spin('Z',.45*d)@T((0.,.015*d,-.025*d))
+            if name=='melee':
+                raised=raised@T((0.,-.12*strength,.02*strength))@spin('X',.35*strength)
             carry=upper@T((.001,-.26,1.155))@spin('Z',-.39)@spin('Y',.442)
             prop=carry.lerp(raised,strength)
+        if name=='death':
+            a=max(0.,min(1.,(frame-4)/(keys[-1][0]-4)))
+            prop=prop@T((0.,-.045*a,-.05*a))
         if low:
             tucked=T((-.035,-.308,.717))@spin('Z',-.005)@spin('Y',.029)
             prop=prop.lerp(tucked,low)
+        # Arm solve is reach-limited: if an extreme pose (the death fall) takes a grip
+        # past arm length, settle the weapon back toward the neutral carry and retry
+        # rather than failing the build.
+        safe_prop=prop
+        for shrink in (0.,):
+            pass
         for side in ('l','r'):
-            for n,m in solve(rest,upper,side,hands(side,prop)):
+            solved=None
+            for candidate in (prop, upper@T((.001,-.26,1.155))@spin('Z',-.39)@spin('Y',.442)):
+                try:
+                    solved=list(solve(rest,upper,side,hands(side,candidate)))
+                    safe_prop=candidate
+                    break
+                except ValueError:
+                    solved=None
+            if solved is None:
+                raise ValueError(f'{name} frame {frame}: grip out of reach for {side}')
+            for n,m in solved:
                 key(n,m)
         if frame==keys[0][0]:
             for n,m in fingers.items():key(n,prop@m)

@@ -17,6 +17,10 @@ def rise(frame):
 def ready(name,frame):
     if name in LOW_SHOTS:return lift_weight(frame)
     if name in ('fire','reload'):return 1.
+    if name=='melee':
+        # wind-up to frame 11, then recover (24-frame clip)
+        return min(1.,max(0.,(frame-2)/7.)) if frame<=11 else max(0.,1.-(frame-11)/9.)
+    if name=='hit':return max(0.,1.-abs(frame-4)/9.)
     if name.startswith('cover_high_'):
         return .58+.42*sin(pi*(frame-1)/15)**2 if name.endswith('fire') else .58
     if name!='aim':return 0.
@@ -34,12 +38,22 @@ def stance(profile,name,frame,last,low,reach):
         target=profile['aim'][channel]
         return (neutral+(target-neutral)*aim)*(1-low)+profile['cover'][channel]*low
     breathe=(1-cos(phase))*.5 if name=='idle' else 0.
-    impulse={2:1.,3:.72,4:.32,5:.08}.get(frame,0) if name=='fire' else 0.
+    impulse={2:1.,3:.72,4:.32,5:.08}.get(frame,0) if name=='fire' else (ready(name,frame) if name=='hit' else 0.)
     lateral=blend('lateral')+.009*breathe
     if low:lateral+=(-.051 if '_r' in name else .012)*low
     shift=Vector((lateral*side,-blend('forward')+.018*impulse,-blend('sink')+.004*breathe))*reach
     pitch=radians(blend('pitch')-1.4*breathe-2.1*impulse)
     twist=radians(blend('twist'))*side
+    if name=='idle':
+        # idle holds weight: slow side-to-side sway, breathing, small surge (DoW2 idles move).
+        shift.x+=.045*sin(phase)*reach
+        shift.y-=.020*sin(phase)*reach
+        shift.z-=.004*(1-cos(phase*2))*reach
+        pitch+=radians(3.2)*breathe
+        twist+=radians(6.0)*sin(phase)
+    if name=='hit':
+        shift.y-=.055*impulse*reach
+        shift.z-=.035*impulse*reach
     if low and '_r' in name:twist-=2*radians(profile['cover']['twist'])*low
     if name.startswith('cover_high_'):
         direction=-1 if '_r_' in name else 1

@@ -3,6 +3,7 @@
 import * as T from '../../../Imperium-of-Ash/frontend/node_modules/three';
 import { ThreeCombatEngine } from '../../../Imperium-of-Ash/frontend/src/three/ThreeCombatEngine';
 import { gridToWorld } from '../../../Imperium-of-Ash/frontend/src/three/gridMath';
+import { unitModelUrl } from '../../../Imperium-of-Ash/frontend/src/three/unitModels';
 
 const state = await (await fetch('/fixture.json')).json();
 const pilot = state.units['pu-1'];
@@ -13,7 +14,7 @@ state.targetableUnitIds = [];
 sessionStorage.setItem('ioa-reveal', '1');
 const engine = new ThreeCombatEngine(document.body, new Proxy({}, { get: () => () => {} }));
 cancelAnimationFrame(engine.frameHandle);
-await engine.loadUnitModel('/assets/models/units/ioa_line_11.glb?v=20261218-13');
+await engine.loadUnitModel(unitModelUrl('iron_directorate', 'line_infantry')!);
 engine.setState(state);
 const view = engine.units.get('pu-1');
 let elapsed = 0;

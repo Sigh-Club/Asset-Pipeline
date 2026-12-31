@@ -188,9 +188,23 @@ def lower_body(rig,rest,key,name,frame,last,bob,profile):
         pivot=rest['spine_01'].translation
         lean=((.58 if name=='run' else .40)+.035*math.sin(phase*2)) if gait else pitch
         sign=-1 if '_r' in name else 1
-        torso=T(base@pivot)@spin('Z',-.115*math.sin(phase) if gait else twist)@spin('X',lean)@T(-pivot)
-        for bone in ('spine_01','spine_02','spine_03'):
-            key(bone,torso@rest[bone])
-        scan=.14*(1-math.cos(phase))*.5 if name=='idle' else (.23*sign*k+.09*math.sin(phase) if low or gait else 0)
+        # Distribute the torso bend across the spine chain + neck so every segment
+        # articulates (assigning all bones one world orientation cancelled the local
+        # rotations of spine_02/03 — one bone carried the whole torso).
+        ztw=-.115*math.sin(phase) if gait else twist
+        torso=None
+        if low:
+            # Cover poses keep the authored single-torso transform (changing their spine
+            # distribution moved torso vertices a few mm into the cover face).
+            torso=T(base@pivot)@spin('Z',ztw)@spin('X',lean)@T(-pivot)
+            for bone in ('spine_01','spine_02','spine_03'):
+                key(bone,torso@rest[bone])
+        else:
+            az=0.;ax=0.
+            for w,bone in zip((.40,.30,.20,.10),('spine_01','spine_02','spine_03','neck_01')):
+                az+=ztw*w;ax+=lean*w
+                torso=T(base@pivot)@spin('Z',az)@spin('X',ax)@T(-pivot)
+                key(bone,torso@rest[bone])
+        scan=.30*(1-math.cos(phase))*.5+.16*math.sin(phase*2) if name=='idle' else (.23*sign*k+.09*math.sin(phase) if low or gait else 0)
         key('head',T(torso@rest['head'].translation)@spin('Z',scan)@spin('X',.06*ready(name,frame)+.22*k)@rest['head'].to_3x3().to_4x4())
     return k

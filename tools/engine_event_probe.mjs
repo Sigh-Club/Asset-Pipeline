@@ -106,7 +106,8 @@ const near = (value, expected, tolerance = 2 * tickStep) => Math.abs(value - exp
   const {engine, view, actions, mixer, cues, events, fx, tick} = await makeEngine();
   const targetRoot = new T.Group();
   const targetMixer = new T.AnimationMixer(targetRoot);
-  const targetActions = Object.fromEntries(['idle', 'hit', 'flinch_a'].map((n) => [n, targetMixer.clipAction(new T.AnimationClip(n, n === 'hit' ? .625 : 1, []))]));
+  const hitClip = (await new GLTFLoader().parseAsync(bytes.buffer.slice(0), '')).animations.find(a => a.name === 'hit');
+  const targetActions = Object.fromEntries(['idle', 'hit', 'flinch_a'].map((n) => [n, targetMixer.clipAction(new T.AnimationClip(n, n === 'hit' ? (hitClip?.duration ?? .625) : 1, []))]));
   // Straight ahead (2,2) → (2,4): no turn clip; the direct-fire marker timings are tested here.
   const target = {id: 'target', root: targetRoot, mixer: targetMixer, actions: targetActions, cell: {x: 2, y: 4}, coverClaim: null, moving: false, current: 'idle'};
   engine.units.set('target', target);
@@ -115,7 +116,7 @@ const near = (value, expected, tolerance = 2 * tickStep) => Math.abs(value - exp
   view.current = 'idle'; actions.idle.play();
   engine.presentStrike('pilot', 'target', 'fire', true);
   const fireAt = primaryMarker('fire') * actions.fire.getClip().duration;
-  const hitDelay = markersFor('hit')[0].at * .625;
+  const hitDelay = markersFor('hit')[0].at * actions.hit.getClip().duration;
   tick(200);
   assert.equal(cues[0]?.cue, 'directorate_fire');
   record('strike: fire cue at the authored gun frame', near(cues[0].t, fireAt), `${cues[0]?.t.toFixed(4)}s vs ${fireAt.toFixed(4)}s`);

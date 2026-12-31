@@ -36,13 +36,14 @@ CROUCH = pose(pelvis=(6, 0, 0), spine_01=(8, 0, 0), spine_02=(6, 0, 0), chest=(4
               thigh_R=(-46, 0, -4), shin_R=(58, 0, 0), foot_R=(-14, 0, 0),
               upperarm_R=(-40, 8, -12), lowerarm_R=(-60, 0, 0),
               upperarm_L=(-34, -10, 14), lowerarm_L=(-58, 0, 0))
-HIT = pose(spine_01=(-8, 0, 4), spine_02=(-6, 0, 6), chest=(-4, 0, 8), head=(10, 0, -6),
-           upperarm_R=(-24, 12, -26), upperarm_L=(-18, -12, 26),
-           thigh_L=(6, 0, 0), thigh_R=(-4, 0, 0))
-DEATH_END = pose(pelvis=(84, 0, 0), spine_01=(-6, 0, 0), head=(-14, 0, 0),
-                 upperarm_R=(-8, 10, -34), upperarm_L=(-6, -10, 34),
-                 thigh_L=(-14, 0, 0), shin_L=(20, 0, 0),
-                 thigh_R=(-10, 0, 0), shin_R=(16, 0, 0))
+# Hit reaction: torso folds back and twists (spine chain 3 bones), head snaps, hips give.
+HIT = pose(spine_01=(-14, 4, 8), spine_02=(-12, 4, 10), chest=(-8, 3, 12), neck_01=(6, 0, 0),
+           head=(18, 0, -12), thigh_L=(8, 0, 0), thigh_R=(-6, 0, 0))
+# Final death pose: torso collapsed and rolled, head thrown, knees folded under the body.
+DEATH_END = pose(pelvis=(86, 0, 8), spine_01=(-8, 0, 8), spine_02=(-6, 0, 6), chest=(-4, 0, 8),
+                 neck_01=(-8, 0, 0), head=(-16, 0, 18),
+                 thigh_L=(-18, 0, 6), shin_L=(26, 0, 0), foot_L=(-8, 0, 0),
+                 thigh_R=(-10, 0, -6), shin_R=(14, 0, 0), foot_R=(-6, 0, 0))
 
 
 def locomotion(phase, swing=28.0, lift=18.0, lean=6.0, arm=22.0, bob=0.02):
@@ -91,19 +92,24 @@ def build_clip_list():
     clips = [
         cycle("walk", 25, swing=28, lift=18, lean=6, arm=22, bob=0.018),
         cycle("run", 17, swing=44, lift=30, lean=14, arm=38, bob=0.032),
-        oneshot("idle", [(1, RELAX, 0.0), (12, blend(RELAX, AIM, 0.10), 0.004),
-                         (25, RELAX, 0.0)]),
+        oneshot("idle", [(1, RELAX, 0.0), (13, blend(RELAX, AIM, 0.08), 0.010),
+                         (25, RELAX, 0.002), (37, blend(RELAX, AIM, 0.04), 0.012),
+                         (49, RELAX, 0.0)]),
         oneshot("aim", [(1, blend(RELAX, AIM, 0.6), 0.0), (8, AIM, 0.0), (12, AIM, 0.0)]),
         oneshot("fire", [(1, AIM, 0.0), (2, blend(AIM, HIT, 0.22), -0.004),
                          (5, AIM, 0.0), (12, AIM, 0.0)]),
-        oneshot("reload", [(1, AIM, 0.0), (8, blend(AIM, CROUCH, 0.25), -0.01),
-                           (16, blend(AIM, CROUCH, 0.15), -0.006), (24, AIM, 0.0)]),
-        oneshot("hit", [(1, RELAX, 0.0), (4, HIT, -0.012), (10, blend(HIT, RELAX, 0.6), 0.0),
-                        (16, RELAX, 0.0)]),
-        oneshot("melee", [(1, RELAX, 0.0), (5, blend(RELAX, AIM, 0.35), -0.01),
-                          (9, blend(AIM, HIT, 0.3), -0.02), (14, RELAX, 0.0)]),
-        oneshot("death", [(1, RELAX, 0.0), (8, HIT, -0.05), (18, blend(HIT, DEATH_END, 0.6), -0.35),
-                          (28, DEATH_END, -0.62)]),
+        oneshot("reload", [(1, AIM, 0.0), (10, blend(AIM, CROUCH, 0.35), -0.035),
+                           (20, blend(AIM, CROUCH, 0.55), -0.05), (30, blend(AIM, CROUCH, 0.30), -0.028),
+                           (40, AIM, 0.0)]),
+        oneshot("hit", [(1, RELAX, 0.0), (4, HIT, -0.035), (11, blend(HIT, RELAX, 0.45), -0.02),
+                        (19, blend(RELAX, HIT, 0.22), -0.004), (26, RELAX, 0.0)]),
+        oneshot("melee", [(1, RELAX, 0.0), (6, blend(RELAX, AIM, 0.55), -0.015),
+                          (11, blend(AIM, HIT, 0.5), -0.04), (17, blend(AIM, HIT, 0.2), -0.025),
+                          (24, RELAX, 0.0)]),
+        oneshot("death", [(1, RELAX, 0.0), (6, blend(RELAX, HIT, 0.85), -0.03),
+                          (14, blend(HIT, CROUCH, 0.55), -0.20),
+                          (24, blend(HIT, DEATH_END, 0.55), -0.38),
+                          (34, DEATH_END, -0.62), (40, DEATH_END, -0.63)]),
         oneshot("crouch_idle", [(1, CROUCH, -0.30), (14, blend(CROUCH, AIM, 0.15), -0.30),
                                 (25, CROUCH, -0.30)]),
         oneshot("flinch_a", [(1, RELAX, 0.0), (3, blend(RELAX, HIT, 0.4), -0.006), (9, RELAX, 0.0)]),
