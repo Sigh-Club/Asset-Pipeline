@@ -337,6 +337,21 @@ def author(name, keys):
             pb.rotation_mode='QUATERNION'
             pb.rotation_quaternion=base_pose.get(pb.name,pb.rotation_quaternion)@Euler((math.radians(-9+4*math.sin(2*phase)),0,0),'XYZ').to_quaternion()
             pb.keyframe_insert('rotation_quaternion',frame=frame)
+        if name in ('death_l','death_r'):
+            # Directional falls: the side variant turns head and shoulders further and
+            # spreads the arms differently, not just a rolled pelvis.
+            sgn=1. if name.endswith('_l') else -1.
+            a2=max(0.,min(1.,(frame-6)/(keys[-1][0]-6)))
+            a2=a2*a2*(3-2*a2)
+            for bone,axis,ang in (('spine_03','Y',10.*sgn),('neck_01','Y',14.*sgn),('head','Y',16.*sgn),
+                                  ('upperarm_l','Z',-22.*sgn),('upperarm_r','Z',-22.*sgn),
+                                  ('lowerarm_l','X',-14.*sgn),('lowerarm_r','X',-14.*sgn)):
+                pb=rig.pose.bones[bone]
+                pb.rotation_mode='QUATERNION'
+                e=[0.,0.,0.]
+                e['XYZ'.index(axis)]=math.radians(ang*a2)
+                pb.rotation_quaternion=base_pose.get(pb.name,pb.rotation_quaternion)@Euler(e,'XYZ').to_quaternion()
+                pb.keyframe_insert('rotation_quaternion',frame=frame)
         if name=='melee':
             u=(frame-1)/max(1.,keys[-1][0]-1)
             swing=math.sin(math.pi*u)
