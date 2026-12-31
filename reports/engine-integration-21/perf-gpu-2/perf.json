@@ -1,0 +1,39 @@
+{
+  "verdict": "PASS",
+  "hardware": true,
+  "renderer": "ANGLE (NVIDIA Corporation, NVIDIA GeForce RTX 3070 Ti/PCIe/SSE2, OpenGL ES 3.2)",
+  "fixture": "demo-state.json",
+  "medianMs": 8.3,
+  "p95Ms": 8.4,
+  "fpsMedian": 120.5,
+  "fpsP95": 119,
+  "workMedianMs": 0.5,
+  "workP95Ms": 0.7,
+  "capacityFpsP95": 1428.6,
+  "drawCalls": 21,
+  "triangles": 247674,
+  "units": 1,
+  "checks": [
+    {
+      "name": "median fps ≥ 55 at 1920x1080",
+      "ok": true,
+      "detail": "120.5"
+    },
+    {
+      "name": "95th-percentile frame ≥ 30 fps",
+      "ok": true,
+      "detail": "119.0"
+    },
+    {
+      "name": "draw calls ≤ 200",
+      "ok": true,
+      "detail": "21"
+    },
+    {
+      "name": "no browser errors",
+      "ok": true,
+      "detail": ""
+    }
+  ],
+  "errors": []
+}

@@ -9,6 +9,7 @@
 // Usage (from asset-pipeline):
 //   node tools/engine_perf.mjs output/stance-22 reports/perf-NEW \
 //     --fixture reports/engine-integration-21/demo-state.json
+// On a GPU host: xvfb-run -a -s "-screen 0 1920x1080x24" node tools/engine_perf.mjs ... --headed
 // Add --allow-software to record a software baseline without failing (exit 0, hardware:false).
 // Exit codes: 0 pass (or allowed software baseline), 1 budget fail, 2 no hardware GPU.
 import assert from 'node:assert/strict';
@@ -55,7 +56,9 @@ async function main() {
   try {
     // No SwiftShader flags: if hardware GL is unavailable the launch or the WebGL context fails.
     browser = await chromium.launch({
-      headless: true,
+      // Hardware GL needs a headed browser on an isolated display (xvfb-run): headless
+      // Chromium falls back to SwiftShader even on a GPU host.
+      headless: !args.includes('--headed'),
       args: allowSoftware
         ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader']
         : ['--use-gl=angle', '--use-angle=gl', '--enable-gpu', '--ignore-gpu-blocklist'],
@@ -98,6 +101,7 @@ async function main() {
       r.reset('left');
       r.frame('tactical'); // whole-board tactical framing at 1920x1080
       const times = [];
+      const works = [];
       await new Promise((resolve) => {
         let last = performance.now();
         let n = 0;
@@ -108,22 +112,27 @@ async function main() {
           if (n < warmup + frames) {
             // Render every frame: the fixture engine's own loop is stopped, so the
             // timestamp only means something if this callback does the work.
+            const t0 = performance.now();
             r.frame('tactical');
             // Force the driver to finish the frame: without this the timestamp only
             // measures command submission, not the GPU work (SwiftShader proved it by
             // reporting 60 fps for a scene it renders at ~6).
             r.engine.renderer.getContext().finish();
+            works.push(performance.now() - t0);
             requestAnimationFrame(step);
           } else resolve();
         };
         requestAnimationFrame(step);
       });
       const measured = times.slice(warmup).sort((a, b) => a - b);
+      const work = works.slice(warmup).sort((a, b) => a - b);
       const stats = r.engine.stats();
       return {
         medianMs: measured[Math.floor(measured.length * 0.5)],
         p95Ms: measured[Math.floor(measured.length * 0.95)],
         worstMs: measured.at(-1),
+        workMedianMs: work[Math.floor(work.length * 0.5)] ?? 0,
+        workP95Ms: work[Math.floor(work.length * 0.95)] ?? 0,
         drawCalls: stats.drawCalls,
         triangles: stats.triangles,
         units: stats.units,
@@ -144,6 +153,10 @@ async function main() {
       hardware: !software, renderer, fixture: path.basename(fixture),
       medianMs: Number(sample.medianMs.toFixed(2)), p95Ms: Number(sample.p95Ms.toFixed(2)),
       fpsMedian: Number(fpsMedian.toFixed(1)), fpsP95: Number(fpsP95.toFixed(1)),
+      workMedianMs: Number(sample.workMedianMs.toFixed(2)), workP95Ms: Number(sample.workP95Ms.toFixed(2)),
+      capacityFpsP95: Number((1000 / Math.max(0.01, sample.workP95Ms)).toFixed(1)),
+      workMedianMs: Number(sample.workMedianMs.toFixed(2)), workP95Ms: Number(sample.workP95Ms.toFixed(2)),
+      capacityFpsP95: Number((1000 / Math.max(0.01, sample.workP95Ms)).toFixed(1)),
       drawCalls: sample.drawCalls, triangles: sample.triangles, units: sample.units,
       checks, errors,
     };

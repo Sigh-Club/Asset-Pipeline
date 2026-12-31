@@ -14,7 +14,7 @@ constant, and a number is only a verdict when the command that produced it can b
 | 3 | Event/cue probe (Node, real TS methods + real GLB, 96 Hz tick) | `node tools/engine_event_probe.mjs output/stance-22` | exact cue order and times on authored markers (cover shot 1.5417 s, strike → hit at the target's hit frame, reload insert, death settle, footsteps), effects per event | rendering, host wiring |
 | 4 | Cover probe (Node) | `node tools/engine_cover_probe.mjs output/stance-22` and `…/stance-20` | straight/angled/out-of-arc behaviour, authored pivot, legacy stock-angle failure control | rendering |
 | 5 | Rendered harness (Playwright + headless WebGL + 96 Hz manual tick + route-substituted GLB) | `node tools/render_engine_review.mjs output/stance-22 reports/NEW --fixture reports/engine-integration-21/demo-state.json --assert [--move] [--audio]` | travel, wall containment, muzzle/grip, contracts, cue log, effect retirement, exit drift; `verdict.txt` + `samples.json` + contact sheet | GPU frame time, audio quality, full UI flow |
-| 6 | GPU frame-time gate | `node tools/engine_perf.mjs output/stance-22 reports/NEW --fixture …` | hardware renderer string, median/p95 frame time at 1920×1080, draw calls, triangles | art quality |
+| 6 | GPU frame-time gate | `xvfb-run -a -s "-screen 0 1920x1080x24" node tools/engine_perf.mjs output/stance-23 reports/NEW --fixture … --headed` | hardware renderer string, median/p95 frame time at 1920×1080, draw calls, triangles | art quality |
 | 7 | Host-level presentation | Jest (`combatEvents.test.ts::presentCommandEvents`) | report → typed events → engine calls, in order | real DOM/React wiring |
 | 8 | Product E2E | Playwright combat config after a `frontend/dist` rebuild | live route, backend report shapes, HUD | art verdicts (owner P2) |
 
@@ -48,7 +48,7 @@ Python certify (`pytest tools/ -q`, `trap_audit.py --strict`, frontier briefs, c
 
 ## Known limits
 
-- Headless Chromium here is always SwiftShader: correctness and visuals are valid, frame time is not.
+- Headless Chromium is always SwiftShader: correctness and visuals are valid, frame time is not. Hardware GL needs `--headed` under an isolated `xvfb-run` display (measured PASS on the RTX 3070 Ti).
   A 1080p software run crashed the renderer process; `--allow-software` uses a smaller viewport and a
   short sample and labels the result `SOFTWARE-BASELINE`, never `PASS`.
 - `gl.finish()` is required in the perf loop: without it the browser reports 60 fps for a scene it
