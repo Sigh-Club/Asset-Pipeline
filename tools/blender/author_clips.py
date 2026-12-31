@@ -143,6 +143,11 @@ def build_clip_list():
         oneshot("cover_switch_ll_lr", [(1, CROUCH, -0.30), (6, blend(CROUCH, HIT, 0.15), -0.28),
                                        (14, CROUCH, -0.30)]),
     ]
+    # Turn-in-place family: the engine rotates the root while these play; bar_turn.py
+    # authors the stepping body in root-local space (see that file's docstring).
+    for side in ("l", "r"):
+        for deg, frames in ((45, 9), (90, 15), (180, 25)):
+            clips.append(oneshot(f"turn_{side}{deg}", [(1, RELAX, 0.0), (frames, RELAX, 0.0)]))
     return clips
 
 

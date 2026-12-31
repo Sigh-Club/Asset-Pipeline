@@ -27,6 +27,7 @@ Python certify (`pytest tools/ -q`, `trap_audit.py --strict`, frontier briefs, c
 |---|---|---|---|
 | Clip markers (`clipMarkers.ts`) | unit table vs authoring frames | harness `verdict.txt` peak check (±0.02 s) | ±1 tick (10 ms) at the probe |
 | Upper-body overlay (`animationLayers.ts`) | unit: masked tracks, overlay running, base untouched | sheet mid-flinch | visual |
+| Turn-in-place (`turn_l/r 45/90/180`) | unit: turn-first sequencing, root ease, bucket choice, no turn in cover; probe: turn clip then fire cue | — | cue within 4 ticks |
 | Panic loop, phase sync | unit | move sheet | visual + `phase-sync` record |
 | Events decoder (`combatEvents.ts`) | unit (order, casings, malformed) + `presentCommandEvents` order | — | exact order |
 | Audio (`combatAudio.ts`) | unit policy (switch, cap, de-dupe, pan, distance) + probe cue sequence | harness `--audio`: `directorate_fire` per shot; default run: zero cues | cue list equals expected |

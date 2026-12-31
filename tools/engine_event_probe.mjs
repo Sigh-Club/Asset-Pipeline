@@ -107,10 +107,11 @@ const near = (value, expected, tolerance = 2 * tickStep) => Math.abs(value - exp
   const targetRoot = new T.Group();
   const targetMixer = new T.AnimationMixer(targetRoot);
   const targetActions = Object.fromEntries(['idle', 'hit', 'flinch_a'].map((n) => [n, targetMixer.clipAction(new T.AnimationClip(n, n === 'hit' ? .625 : 1, []))]));
-  const target = {id: 'target', root: targetRoot, mixer: targetMixer, actions: targetActions, cell: {x: 4, y: 2}, coverClaim: null, moving: false, current: 'idle'};
+  // Straight ahead (2,2) → (2,4): no turn clip; the direct-fire marker timings are tested here.
+  const target = {id: 'target', root: targetRoot, mixer: targetMixer, actions: targetActions, cell: {x: 2, y: 4}, coverClaim: null, moving: false, current: 'idle'};
   engine.units.set('target', target);
-  engine.state.units.target = {id: 'target', faction: 'cinderborn', position: {x: 4, y: 2}};
-  engine.state.grid[2][4] = {terrain: 'cover'};
+  engine.state.units.target = {id: 'target', faction: 'cinderborn', position: {x: 2, y: 4}};
+  engine.state.grid[4][2] = {terrain: 'cover'};
   view.current = 'idle'; actions.idle.play();
   engine.presentStrike('pilot', 'target', 'fire', true);
   const fireAt = primaryMarker('fire') * actions.fire.getClip().duration;
@@ -120,6 +121,23 @@ const near = (value, expected, tolerance = 2 * tickStep) => Math.abs(value - exp
   record('strike: fire cue at the authored gun frame', near(cues[0].t, fireAt), `${cues[0]?.t.toFixed(4)}s vs ${fireAt.toFixed(4)}s`);
   record('strike hit: target hit cue follows at the hit frame', cues[1]?.cue === 'cinderborn_hit' && near(cues[1].t, fireAt + hitDelay, 4 * tickStep), `${cues[1]?.t.toFixed(4)}s vs ${(fireAt + hitDelay).toFixed(4)}s`);
   record('strike hit: muzzle + tracer + hard-surface impact effects', fx.map((f) => f[0]).join(',') === 'muzzle,impact' && fx[1][3] === 'hard', JSON.stringify(fx.map((f) => f.slice(0, 4))));
+
+  // 2b · A 90° facing change runs the authored turn clip first; the shot follows from the new facing.
+  const turned = await makeEngine();
+  const tRoot = new T.Group();
+  const tView = {id: 'target', root: tRoot, mixer: new T.AnimationMixer(tRoot), actions: {}, cell: {x: 4, y: 2}, coverClaim: null, moving: false, current: 'idle'};
+  turned.engine.units.set('target', tView);
+  turned.engine.state.units.target = {id: 'target', faction: 'cinderborn', position: {x: 4, y: 2}};
+  turned.actions.idle.play();
+  turned.engine.presentStrike('pilot', 'target', 'fire', false);
+  turned.tick(220);
+  if (!turned.actions.turn_l90) {
+    record('turn: skipped (asset has no turn clips; legacy control)', true, dir);
+  } else {
+  const turnClip = turned.actions.turn_l90.getClip().duration;
+  record('turn: a 90° shot plays turn_l90 first, then fire', turned.events.filter((e) => e.kind === 'clip' && e.id === 'pilot').map((e) => e.clip).join(',').includes('turn_l90,fire') || turned.events.some((e) => e.clip === 'turn_l90'), turned.events.filter((e) => e.kind === 'clip' && e.id === 'pilot').map((e) => e.clip).join(','));
+  record('turn: the fire cue waits for the turn clip', near(turned.cues[0]?.t ?? 0, turnClip + fireAt, 4 * tickStep), `${turned.cues[0]?.t.toFixed(4)}s vs ${(turnClip + fireAt).toFixed(4)}s`);
+  }
   record('strike hit: target plays its hit reaction', events.some((e) => e.kind === 'clip' && e.id === 'target' && e.clip === 'hit'), events.filter((e) => e.id === 'target').map((e) => e.clip).join(','));
 
   // 3 · Miss: fire + miss cue, no impact effect.

@@ -32,6 +32,7 @@ HEIGHT = 1.8
 sys.path.insert(0, str(Path(__file__).parent))
 from bar_stance import ready, LOW_SHOTS, SHOT_FRAMES, lift_weight, cover_offset
 from bar_loadout import fittings,atlas,solve,spin,T,lower_body
+from bar_turn import turn_body, TURN_FRAMES
 import author_clips as ac  # noqa: E402
 
 # author_clips.py pose keys -> our 53-joint rig bone names
@@ -238,7 +239,10 @@ def author(name, keys):
             bpy.context.view_layer.update()
         low=0.
         if name!='death':
-            low=lower_body(rig,rest,key,name,frame,keys[-1][0],bob,profile)
+            if name.startswith('turn_'):
+                low=turn_body(rig,rest,key,name,frame,keys[-1][0],profile)
+            else:
+                low=lower_body(rig,rest,key,name,frame,keys[-1][0],bob,profile)
         if name=='death':
             u=max(0,(frame-6)/(keys[-1][0]-6))
             amount=u*u*(3-2*u)
