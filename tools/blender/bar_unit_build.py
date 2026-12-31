@@ -243,11 +243,12 @@ def author(name, keys):
                 low=turn_body(rig,rest,key,name,frame,keys[-1][0],profile)
             else:
                 low=lower_body(rig,rest,key,name,frame,keys[-1][0],bob,profile)
-        if name=='death':
+        if name.startswith('death'):
             u=max(0,(frame-6)/(keys[-1][0]-6))
             amount=u*u*(3-2*u)
             P=rest['pelvis']
-            key('pelvis',T(P.translation+Vector((0,.64*amount,0)))@spin('X',-1.62*amount)@P.to_3x3().to_4x4())
+            side=1. if name.endswith('_l') else (-1. if name.endswith('_r') else 0.)
+            key('pelvis',T(P.translation+Vector((0,.64*amount,0)))@spin('Y',side*0.38*amount)@spin('X',-1.62*amount)@P.to_3x3().to_4x4())
         upper=rig.matrix_world@rig.pose.bones['spine_03'].matrix@rest['spine_03'].inverted()
         strength=ready(name,frame)
         recoil=.034 if name=='fire' and frame==2 else 0.
@@ -273,7 +274,7 @@ def author(name, keys):
         if name=='idle':
             ph=math.tau*(frame-1)/(keys[-1][0]-1)
             prop=upper@T((.001+.012*math.sin(ph),-.26-.010*math.sin(ph),1.155+.008*math.sin(ph)))@spin('Z',-.39+.05*math.sin(ph))@spin('Y',.442)@spin('X',.06*math.sin(ph))
-        if name=='death':
+        if name.startswith('death'):
             a=max(0.,min(1.,(frame-4)/(keys[-1][0]-4)))
             prop=prop@T((0.,-.045*a,-.05*a))
         if low:
@@ -298,7 +299,7 @@ def author(name, keys):
                 raise ValueError(f'{name} frame {frame}: grip out of reach for {side}')
             for n,m in solved:
                 key(n,m)
-        if name=='death':
+        if name.startswith('death'):
             # Arms go slack and splay during the fall: local rotations on top of the solve.
             amt=max(0.,min(1.,(frame-4)/(keys[-1][0]-4)))
             amt=amt*amt*(3-2*amt)
@@ -316,21 +317,33 @@ def author(name, keys):
             # Hands go slack: fingers extend/curl open as the weapon drops.
             for pb in rig.pose.bones:
                 if pb.name.startswith(('index','middle','ring','pinky','thumb')):
+                    # spread the slack along the chain: proximal joints yield most, the tips
+                    # barely move (a single 18 deg bend on every joint inverted finger skin).
+                    deg=-22. if '_01_' in pb.name else (-9. if '_02_' in pb.name else -5.)
                     pb.rotation_mode='QUATERNION'
-                    pb.rotation_quaternion=pb.rotation_quaternion@Euler((math.radians(-18*amt),0,0),'XYZ').to_quaternion()
+                    pb.rotation_quaternion=pb.rotation_quaternion@Euler((math.radians(deg*amt),0,0),'XYZ').to_quaternion()
                     pb.keyframe_insert('rotation_quaternion',frame=frame)
+        if name=='reload':
+            u=(frame-1)/max(1.,keys[-1][0]-1)
+            dip=math.sin(math.pi*u)
+            for bone,ang in (('upperarm_l',-28.),('lowerarm_l',-46.),('hand_l',-18.)):
+                pb=rig.pose.bones[bone]
+                pb.rotation_mode='QUATERNION'
+                pb.rotation_quaternion=pb.rotation_quaternion@Euler((math.radians(ang*dip),0,0),'XYZ').to_quaternion()
+                pb.keyframe_insert('rotation_quaternion',frame=frame)
         if frame==keys[0][0]:
             for n,m in fingers.items():key(n,prop@m)
         if name.startswith('cover_low_'):
             hip=rig.pose.bones['pelvis']
             hip.matrix=rig.matrix_world.inverted()@T(cover_offset(name,frame))@rig.matrix_world@hip.matrix
             hip.keyframe_insert('location',frame=frame)
-        if name=='death':
+        if name.startswith('death'):
+            bpy.context.view_layer.update()
             dg=bpy.context.evaluated_depsgraph_get()
             bottom=min(min((ev.matrix_world@v.co).z for v in ev.data.vertices)
                        for ev in (part.evaluated_get(dg) for part in [body,gear,*pieces]))
             hip=rig.pose.bones['pelvis']
-            hip.matrix=rig.matrix_world.inverted()@T((0,0,-bottom))@rig.matrix_world@hip.matrix
+            hip.matrix=rig.matrix_world.inverted()@T((0,0,-bottom+0.02))@rig.matrix_world@hip.matrix
             hip.keyframe_insert('location',frame=frame)
     track = rig.animation_data.nla_tracks.new()
     track.name = name
@@ -344,7 +357,7 @@ def author(name, keys):
 
 clips = ac.build_clip_list()
 # The death pose lies the body down; damp its pelvis drop so it settles on the floor, not through it.
-clips = [(n, [(f, p, b * 0.50 if n == "death" else b) for f, p, b in keys])
+clips = [(n, [(f, p, b * 0.50 if n.startswith("death") else b) for f, p, b in keys])
          for n, keys in clips]
 for name in LOW_SHOTS:
     clips.append((name,[(f,ac.CROUCH,-.30*(1-lift_weight(f))) for f in range(1,SHOT_FRAMES+2)]))

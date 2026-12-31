@@ -200,10 +200,18 @@ def lower_body(rig,rest,key,name,frame,last,bob,profile):
             for bone in ('spine_01','spine_02','spine_03'):
                 key(bone,torso@rest[bone])
         else:
-            az=0.;ax=0.
-            for w,bone in zip((.40,.30,.20,.10),('spine_01','spine_02','spine_03','neck_01')):
-                az+=ztw*w;ax+=lean*w
-                torso=T(base@pivot)@spin('Z',az)@spin('X',ax)@T(-pivot)
+            # Overlap/drag: each spine segment follows the one above it a fraction of a
+            # beat later (spine_01 leads, head trails) - simultaneous rotation reads stiff.
+            def _lagged(f):
+                ff=min(float(last),max(1.,float(f)))
+                if gait:
+                    ph=math.tau*(ff-1)/(last-1)
+                    return (-.115*math.sin(ph),(.58 if name=='run' else .40)+.035*math.sin(2*ph))
+                _,p_,t_=stance(profile,name,ff,last,k,reach)
+                return (t_,p_)
+            for cw,lag,bone in zip((.40,.70,.90,1.0),(0.,.7,1.4,2.0),('spine_01','spine_02','spine_03','neck_01')):
+                tw_,ln_=_lagged(frame-lag)
+                torso=T(base@pivot)@spin('Z',tw_*cw)@spin('X',ln_*cw)@T(-pivot)
                 key(bone,torso@rest[bone])
         scan=.30*(1-math.cos(phase))*.5+.16*math.sin(phase*2) if name=='idle' else (.23*sign*k+.09*math.sin(phase) if low or gait else 0)
         key('head',T(torso@rest['head'].translation)@spin('Z',scan)@spin('X',.06*ready(name,frame)+.22*k)@rest['head'].to_3x3().to_4x4())
