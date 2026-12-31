@@ -146,7 +146,8 @@ def lower_body(rig,rest,key,name,frame,last,bob,profile):
         shift=Vector((.032*math.cos(phase),0.,-depth))
     pelvis=rig.pose.bones['pelvis']
     hip=rest['pelvis'].translation
-    base=T(shift+hip)@spin('Z',.165*math.sin(phase) if gait else -.154*(1-k))@T(-hip)
+    roll=.055*math.sin(phase) if name=='idle' else 0.
+    base=T(shift+hip)@spin('Y',roll)@spin('Z',.165*math.sin(phase) if gait else -.154*(1-k))@T(-hip)
     key('pelvis',base@rest['pelvis'])
     pelvis.keyframe_insert('location',frame=frame)
     for side,s in [('l',1),('r',-1)]:
