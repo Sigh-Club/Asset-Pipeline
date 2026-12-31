@@ -1,0 +1,474 @@
+{
+ "stock_stance20": [
+  {
+   "side": "left",
+   "angle": -60,
+   "ankleTravelM": 2.7091,
+   "events": [
+    "cover_low_l_fire",
+    "cover_low_l_idle"
+   ],
+   "reposition": false,
+   "gripErrorM": null
+  },
+  {
+   "side": "left",
+   "angle": -45,
+   "ankleTravelM": 2.8191,
+   "events": [
+    "cover_low_l_fire",
+    "cover_low_l_idle"
+   ],
+   "reposition": false,
+   "gripErrorM": null
+  },
+  {
+   "side": "left",
+   "angle": -30,
+   "ankleTravelM": 2.9281,
+   "events": [
+    "cover_low_l_fire",
+    "cover_low_l_idle"
+   ],
+   "reposition": false,
+   "gripErrorM": null
+  },
+  {
+   "side": "left",
+   "angle": -15,
+   "ankleTravelM": 0.1976,
+   "events": [
+    "cover_low_l_fire",
+    "cover_low_l_idle"
+   ],
+   "reposition": false,
+   "gripErrorM": null
+  },
+  {
+   "side": "left",
+   "angle": 0,
+   "ankleTravelM": 0.074,
+   "events": [
+    "cover_low_l_fire",
+    "cover_low_l_idle"
+   ],
+   "reposition": false,
+   "gripErrorM": null
+  },
+  {
+   "side": "left",
+   "angle": 15,
+   "ankleTravelM": 0.1906,
+   "events": [
+    "cover_low_l_fire",
+    "cover_low_l_idle"
+   ],
+   "reposition": false,
+   "gripErrorM": null
+  },
+  {
+   "side": "left",
+   "angle": 30,
+   "ankleTravelM": 0.3652,
+   "events": [
+    "cover_low_l_fire",
+    "cover_low_l_idle"
+   ],
+   "reposition": false,
+   "gripErrorM": null
+  },
+  {
+   "side": "left",
+   "angle": 45,
+   "ankleTravelM": 0.5463,
+   "events": [
+    "cover_low_l_fire",
+    "cover_low_l_idle"
+   ],
+   "reposition": false,
+   "gripErrorM": null
+  },
+  {
+   "side": "left",
+   "angle": 60,
+   "ankleTravelM": 0.7241,
+   "events": [
+    "cover_low_l_fire",
+    "cover_low_l_idle"
+   ],
+   "reposition": false,
+   "gripErrorM": null
+  },
+  {
+   "side": "right",
+   "angle": -60,
+   "ankleTravelM": 0.587,
+   "events": [
+    "cover_low_r_fire",
+    "cover_low_r_idle"
+   ],
+   "reposition": false,
+   "gripErrorM": null
+  },
+  {
+   "side": "right",
+   "angle": -45,
+   "ankleTravelM": 0.4382,
+   "events": [
+    "cover_low_r_fire",
+    "cover_low_r_idle"
+   ],
+   "reposition": false,
+   "gripErrorM": null
+  },
+  {
+   "side": "right",
+   "angle": -30,
+   "ankleTravelM": 0.2936,
+   "events": [
+    "cover_low_r_fire",
+    "cover_low_r_idle"
+   ],
+   "reposition": false,
+   "gripErrorM": null
+  },
+  {
+   "side": "right",
+   "angle": -15,
+   "ankleTravelM": 0.1599,
+   "events": [
+    "cover_low_r_fire",
+    "cover_low_r_idle"
+   ],
+   "reposition": false,
+   "gripErrorM": null
+  },
+  {
+   "side": "right",
+   "angle": 0,
+   "ankleTravelM": 0.0685,
+   "events": [
+    "cover_low_r_fire",
+    "cover_low_r_idle"
+   ],
+   "reposition": false,
+   "gripErrorM": null
+  },
+  {
+   "side": "right",
+   "angle": 15,
+   "ankleTravelM": 0.1634,
+   "events": [
+    "cover_low_r_fire",
+    "cover_low_r_idle"
+   ],
+   "reposition": false,
+   "gripErrorM": null
+  },
+  {
+   "side": "right",
+   "angle": 30,
+   "ankleTravelM": 2.5114,
+   "events": [
+    "cover_low_r_fire",
+    "cover_low_r_idle"
+   ],
+   "reposition": false,
+   "gripErrorM": null
+  },
+  {
+   "side": "right",
+   "angle": 45,
+   "ankleTravelM": 2.3821,
+   "events": [
+    "cover_low_r_fire",
+    "cover_low_r_idle"
+   ],
+   "reposition": false,
+   "gripErrorM": null
+  },
+  {
+   "side": "right",
+   "angle": 60,
+   "ankleTravelM": 2.256,
+   "events": [
+    "cover_low_r_fire",
+    "cover_low_r_idle"
+   ],
+   "reposition": false,
+   "gripErrorM": null
+  }
+ ],
+ "corrected_stance22": [
+  {
+   "side": "left",
+   "angle": -60,
+   "ankleTravelM": 2.7091,
+   "events": [
+    "cover_low_l_fire",
+    "cover_low_l_idle"
+   ],
+   "reposition": true,
+   "gripErrorM": 0.00104,
+   "muzzleYawErrorDeg": 3.01,
+   "barrelHits": 0,
+   "wallInsideVertices": 0,
+   "wallDepthM": 0
+  },
+  {
+   "side": "left",
+   "angle": -45,
+   "ankleTravelM": 0.074,
+   "events": [
+    "cover_low_l_fire",
+    "cover_low_l_idle"
+   ],
+   "reposition": false,
+   "gripErrorM": 0.00104,
+   "muzzleYawErrorDeg": 2.58,
+   "barrelHits": 0,
+   "wallInsideVertices": 0,
+   "wallDepthM": 0
+  },
+  {
+   "side": "left",
+   "angle": -30,
+   "ankleTravelM": 0.074,
+   "events": [
+    "cover_low_l_fire",
+    "cover_low_l_idle"
+   ],
+   "reposition": false,
+   "gripErrorM": 0.00104,
+   "muzzleYawErrorDeg": 2.58,
+   "barrelHits": 0,
+   "wallInsideVertices": 0,
+   "wallDepthM": 0
+  },
+  {
+   "side": "left",
+   "angle": -15,
+   "ankleTravelM": 0.074,
+   "events": [
+    "cover_low_l_fire",
+    "cover_low_l_idle"
+   ],
+   "reposition": false,
+   "gripErrorM": 0.00104,
+   "muzzleYawErrorDeg": 2.54,
+   "barrelHits": 0,
+   "wallInsideVertices": 0,
+   "wallDepthM": 0
+  },
+  {
+   "side": "left",
+   "angle": 0,
+   "ankleTravelM": 0.074,
+   "events": [
+    "cover_low_l_fire",
+    "cover_low_l_idle"
+   ],
+   "reposition": false,
+   "gripErrorM": 0.00104,
+   "muzzleYawErrorDeg": 2.46,
+   "barrelHits": 0,
+   "wallInsideVertices": 0,
+   "wallDepthM": 0
+  },
+  {
+   "side": "left",
+   "angle": 15,
+   "ankleTravelM": 0.074,
+   "events": [
+    "cover_low_l_fire",
+    "cover_low_l_idle"
+   ],
+   "reposition": false,
+   "gripErrorM": 0.00104,
+   "muzzleYawErrorDeg": 2.35,
+   "barrelHits": 0,
+   "wallInsideVertices": 0,
+   "wallDepthM": 0
+  },
+  {
+   "side": "left",
+   "angle": 30,
+   "ankleTravelM": 0.074,
+   "events": [
+    "cover_low_l_fire",
+    "cover_low_l_idle"
+   ],
+   "reposition": false,
+   "gripErrorM": 0.00104,
+   "muzzleYawErrorDeg": 2.21,
+   "barrelHits": 0,
+   "wallInsideVertices": 0,
+   "wallDepthM": 0
+  },
+  {
+   "side": "left",
+   "angle": 45,
+   "ankleTravelM": 0.074,
+   "events": [
+    "cover_low_l_fire",
+    "cover_low_l_idle"
+   ],
+   "reposition": false,
+   "gripErrorM": 0.00104,
+   "muzzleYawErrorDeg": 2.06,
+   "barrelHits": 0,
+   "wallInsideVertices": 0,
+   "wallDepthM": 0
+  },
+  {
+   "side": "left",
+   "angle": 60,
+   "ankleTravelM": 0.7241,
+   "events": [
+    "cover_low_l_fire",
+    "cover_low_l_idle"
+   ],
+   "reposition": true,
+   "gripErrorM": 0.00104,
+   "muzzleYawErrorDeg": 1.9,
+   "barrelHits": 0,
+   "wallInsideVertices": 0,
+   "wallDepthM": 0
+  },
+  {
+   "side": "right",
+   "angle": -60,
+   "ankleTravelM": 0.587,
+   "events": [
+    "cover_low_r_fire",
+    "cover_low_r_idle"
+   ],
+   "reposition": true,
+   "gripErrorM": 0.00088,
+   "muzzleYawErrorDeg": 3.01,
+   "barrelHits": 0,
+   "wallInsideVertices": 0,
+   "wallDepthM": 0
+  },
+  {
+   "side": "right",
+   "angle": -45,
+   "ankleTravelM": 0.0685,
+   "events": [
+    "cover_low_r_fire",
+    "cover_low_r_idle"
+   ],
+   "reposition": false,
+   "gripErrorM": 0.00088,
+   "muzzleYawErrorDeg": 2.58,
+   "barrelHits": 0,
+   "wallInsideVertices": 0,
+   "wallDepthM": 0
+  },
+  {
+   "side": "right",
+   "angle": -30,
+   "ankleTravelM": 0.0685,
+   "events": [
+    "cover_low_r_fire",
+    "cover_low_r_idle"
+   ],
+   "reposition": false,
+   "gripErrorM": 0.00088,
+   "muzzleYawErrorDeg": 2.58,
+   "barrelHits": 0,
+   "wallInsideVertices": 0,
+   "wallDepthM": 0
+  },
+  {
+   "side": "right",
+   "angle": -15,
+   "ankleTravelM": 0.0685,
+   "events": [
+    "cover_low_r_fire",
+    "cover_low_r_idle"
+   ],
+   "reposition": false,
+   "gripErrorM": 0.00088,
+   "muzzleYawErrorDeg": 2.54,
+   "barrelHits": 0,
+   "wallInsideVertices": 0,
+   "wallDepthM": 0
+  },
+  {
+   "side": "right",
+   "angle": 0,
+   "ankleTravelM": 0.0685,
+   "events": [
+    "cover_low_r_fire",
+    "cover_low_r_idle"
+   ],
+   "reposition": false,
+   "gripErrorM": 0.00088,
+   "muzzleYawErrorDeg": 2.46,
+   "barrelHits": 0,
+   "wallInsideVertices": 0,
+   "wallDepthM": 0
+  },
+  {
+   "side": "right",
+   "angle": 15,
+   "ankleTravelM": 0.0685,
+   "events": [
+    "cover_low_r_fire",
+    "cover_low_r_idle"
+   ],
+   "reposition": false,
+   "gripErrorM": 0.00088,
+   "muzzleYawErrorDeg": 2.35,
+   "barrelHits": 0,
+   "wallInsideVertices": 0,
+   "wallDepthM": 0
+  },
+  {
+   "side": "right",
+   "angle": 30,
+   "ankleTravelM": 0.0685,
+   "events": [
+    "cover_low_r_fire",
+    "cover_low_r_idle"
+   ],
+   "reposition": false,
+   "gripErrorM": 0.00088,
+   "muzzleYawErrorDeg": 2.21,
+   "barrelHits": 0,
+   "wallInsideVertices": 0,
+   "wallDepthM": 0
+  },
+  {
+   "side": "right",
+   "angle": 45,
+   "ankleTravelM": 0.0685,
+   "events": [
+    "cover_low_r_fire",
+    "cover_low_r_idle"
+   ],
+   "reposition": false,
+   "gripErrorM": 0.00088,
+   "muzzleYawErrorDeg": 2.06,
+   "barrelHits": 0,
+   "wallInsideVertices": 0,
+   "wallDepthM": 0
+  },
+  {
+   "side": "right",
+   "angle": 60,
+   "ankleTravelM": 2.256,
+   "events": [
+    "cover_low_r_fire",
+    "cover_low_r_idle"
+   ],
+   "reposition": true,
+   "gripErrorM": 0.00088,
+   "muzzleYawErrorDeg": 1.9,
+   "barrelHits": 0,
+   "wallInsideVertices": 0,
+   "wallDepthM": 0
+  }
+ ]
+}

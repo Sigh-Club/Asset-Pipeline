@@ -1,0 +1,36 @@
+{
+  "verdict": "SOFTWARE-BASELINE",
+  "hardware": false,
+  "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+  "fixture": "demo-state.json",
+  "medianMs": 16.7,
+  "p95Ms": 150,
+  "fpsMedian": 59.9,
+  "fpsP95": 6.7,
+  "drawCalls": 21,
+  "triangles": 247674,
+  "units": 1,
+  "checks": [
+    {
+      "name": "median fps ≥ 55 at 1280x720",
+      "ok": true,
+      "detail": "59.9"
+    },
+    {
+      "name": "95th-percentile frame ≥ 30 fps",
+      "ok": false,
+      "detail": "6.7"
+    },
+    {
+      "name": "draw calls ≤ 200",
+      "ok": true,
+      "detail": "21"
+    },
+    {
+      "name": "no browser errors",
+      "ok": true,
+      "detail": ""
+    }
+  ],
+  "errors": []
+}

@@ -1,0 +1,4 @@
+PASS  no browser errors
+PASS  walk with footsteps  ({"clip":3,"step":3})
+PASS  cover-exit foot drift ≤ 10 mm in the 0.5 s fade  (0.0032)
+PASS  ends idle at destination  (idle)
