@@ -184,6 +184,11 @@ def lower_body(rig,rest,key,name,frame,last,bob,profile):
         for bone,src,dst,p in [(hip,a,bend-start,start),(knee,b,end-bend,bend)]:
             key(bone,T(p)@src.rotation_difference(dst).to_matrix().to_4x4()@rest[bone].to_3x3().to_4x4())
         key(ankle,T(end)@spin('Z',yaw)@spin('X',roll)@rest[ankle].to_3x3().to_4x4())
+        if gait:
+            # toe joint flexes at push-off / lands flat: the foot rolls instead of hinging.
+            ball='ball_'+side
+            toe_roll=roll*.45+ (.10 if name=='run' else .05)*math.sin(math.tau*(u-support))
+            key(ball,T(end)@spin('Z',yaw)@spin('X',roll+toe_roll)@rest[ball].to_3x3().to_4x4())
     if low or gait or name in ('idle','aim','fire','reload','cover_high_l_idle','cover_high_r_idle','cover_high_l_fire','cover_high_r_fire'):
         pivot=rest['spine_01'].translation
         lean=((.58 if name=='run' else .40)+.035*math.sin(phase*2)) if gait else pitch
@@ -191,7 +196,7 @@ def lower_body(rig,rest,key,name,frame,last,bob,profile):
         # Distribute the torso bend across the spine chain + neck so every segment
         # articulates (assigning all bones one world orientation cancelled the local
         # rotations of spine_02/03 — one bone carried the whole torso).
-        ztw=-.115*math.sin(phase) if gait else twist
+        ztw=-.24*math.sin(phase) if gait else twist
         torso=None
         if low:
             # Cover poses keep the authored single-torso transform (changing their spine

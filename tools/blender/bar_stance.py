@@ -18,8 +18,8 @@ def ready(name,frame):
     if name in LOW_SHOTS:return lift_weight(frame)
     if name in ('fire','reload'):return 1.
     if name=='melee':
-        # wind-up to frame 11, then recover (24-frame clip)
-        return min(1.,max(0.,(frame-2)/7.)) if frame<=11 else max(0.,1.-(frame-11)/9.)
+        # wind-up to frame 14, then recover (32-frame clip)
+        return min(1.,max(0.,(frame-2)/9.)) if frame<=14 else max(0.,1.-(frame-14)/16.)
     if name=='hit':return max(0.,1.-abs(frame-4)/9.)
     if name.startswith('cover_high_'):
         return .58+.42*sin(pi*(frame-1)/15)**2 if name.endswith('fire') else .58
@@ -54,6 +54,13 @@ def stance(profile,name,frame,last,low,reach):
     if name=='hit':
         shift.y-=.075*impulse*reach
         shift.z-=.055*impulse*reach
+    if name=='melee':
+        u=(frame-1)/max(1.,float(last-1))
+        swing=sin(pi*u)
+        shift.y-=.055*swing*reach
+        shift.z-=.030*swing*reach
+        twist+=radians(20.0)*swing*side
+        pitch+=radians(6.0)*swing
     if name=='reload':
         u=(frame-1)/max(1.,float(last-1))
         dip=sin(pi*u)

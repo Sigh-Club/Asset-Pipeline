@@ -202,6 +202,7 @@ def remap(pose_map):
 
 
 def author(name, keys):
+    base_pose = {}
     act = bpy.data.actions.new(name)
     act.use_fake_user = True
     rig.animation_data_create()
@@ -307,12 +308,12 @@ def author(name, keys):
                              ('lowerarm_r',-42.),('hand_l',-22.),('hand_r',-22.)):
                 pb=rig.pose.bones[bone]
                 pb.rotation_mode='QUATERNION'
-                pb.rotation_quaternion=pb.rotation_quaternion@Euler((math.radians(ang*amt),0,0),'XYZ').to_quaternion()
+                pb.rotation_quaternion=base_pose.get(pb.name,pb.rotation_quaternion)@Euler((math.radians(ang*amt),0,0),'XYZ').to_quaternion()
                 pb.keyframe_insert('rotation_quaternion',frame=frame)
             for bone,ang in (('clavicle_l',16.),('clavicle_r',-16.)):
                 pb=rig.pose.bones[bone]
                 pb.rotation_mode='QUATERNION'
-                pb.rotation_quaternion=pb.rotation_quaternion@Euler((0,0,math.radians(ang*amt)),'XYZ').to_quaternion()
+                pb.rotation_quaternion=base_pose.get(pb.name,pb.rotation_quaternion)@Euler((0,0,math.radians(ang*amt)),'XYZ').to_quaternion()
                 pb.keyframe_insert('rotation_quaternion',frame=frame)
             # Hands go slack: fingers extend/curl open as the weapon drops.
             for pb in rig.pose.bones:
@@ -321,7 +322,23 @@ def author(name, keys):
                     # barely move (a single 18 deg bend on every joint inverted finger skin).
                     deg=-22. if '_01_' in pb.name else (-9. if '_02_' in pb.name else -5.)
                     pb.rotation_mode='QUATERNION'
-                    pb.rotation_quaternion=pb.rotation_quaternion@Euler((math.radians(deg*amt),0,0),'XYZ').to_quaternion()
+                    pb.rotation_quaternion=base_pose.get(pb.name,pb.rotation_quaternion)@Euler((math.radians(deg*amt),0,0),'XYZ').to_quaternion()
+                    pb.keyframe_insert('rotation_quaternion',frame=frame)
+        if name=='melee':
+            u=(frame-1)/max(1.,keys[-1][0]-1)
+            swing=math.sin(math.pi*u)
+            for bone,ang in (('clavicle_l',-14.),('clavicle_r',10.)):
+                pb=rig.pose.bones[bone]
+                pb.rotation_mode='QUATERNION'
+                pb.rotation_quaternion=base_pose.get(pb.name,pb.rotation_quaternion)@Euler((0,0,math.radians(ang*swing)),'XYZ').to_quaternion()
+                pb.keyframe_insert('rotation_quaternion',frame=frame)
+        if name=='melee':
+            u=(frame-1)/max(1.,keys[-1][0]-1)
+            swing=math.sin(math.pi*u)
+            for pb in rig.pose.bones:
+                if '_02_' in pb.name and pb.name.startswith(('index','middle','ring','pinky','thumb')):
+                    pb.rotation_mode='QUATERNION'
+                    pb.rotation_quaternion=base_pose.get(pb.name,pb.rotation_quaternion)@Euler((math.radians(-13*swing),0,0),'XYZ').to_quaternion()
                     pb.keyframe_insert('rotation_quaternion',frame=frame)
         if name=='reload':
             u=(frame-1)/max(1.,keys[-1][0]-1)
@@ -333,6 +350,11 @@ def author(name, keys):
                 pb.keyframe_insert('rotation_quaternion',frame=frame)
         if frame==keys[0][0]:
             for n,m in fingers.items():key(n,prop@m)
+        # Offsets below are expressed as `base @ offset`: fingers and clavicles are not
+        # re-solved per frame, so reading the live quaternion would accumulate every frame.
+        if frame==keys[0][0]:
+            base_pose.update({pb.name: pb.rotation_quaternion.copy() for pb in rig.pose.bones
+                       if pb.name.startswith(('index','middle','ring','pinky','thumb','clavicle'))})
         if name.startswith('cover_low_'):
             hip=rig.pose.bones['pelvis']
             hip.matrix=rig.matrix_world.inverted()@T(cover_offset(name,frame))@rig.matrix_world@hip.matrix
